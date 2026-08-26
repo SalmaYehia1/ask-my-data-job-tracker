@@ -34,6 +34,27 @@ public class JobApplicationService
             .ToListAsync();
     }
 
+    // Shared by chat-match, resume-file-match, and resume-keyword-match — one place
+    // that knows how to go from free text to ranked JobApplication entities via Qdrant.
+    private async Task<List<JobApplication>> FindMatchingJobsAsync(string text, bool isQuery, int limit)
+    {
+        var vector = await _llmClient.GetEmbeddingAsync(text, isQuery: isQuery);
+        var matchedIds = await _vectorStore.SearchAsync(vector, limit);
+
+        var jobs = await _context.JobApplications
+            .Include(j => j.Keywords)
+            .Where(j => matchedIds.Contains(j.Id))
+            .ToListAsync();
+
+        // Qdrant already ranks matchedIds best-first; EF's Contains() doesn't preserve
+        // that order, so re-sort the fetched jobs to match Qdrant's ranking.
+        return matchedIds
+            .Select(id => jobs.FirstOrDefault(j => j.Id == id))
+            .Where(j => j != null)
+            .Select(j => j!)
+            .ToList();
+    }
+
     public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExpertisePrompt)
     {
         if (string.IsNullOrWhiteSpace(userExpertisePrompt))
@@ -41,20 +62,15 @@ public class JobApplicationService
             return new AskResponseDto
             {
                 Answer = "Please provide your background or question so I can help match you with saved jobs.",
-                Sources = new List<string>()
             };
         }
 
-        var wordCount = userExpertisePrompt
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Length;
+        // Optional spelling cleanup — skipped for short inputs, and safe to skip
+        // entirely on quota/LLM failure since it's not required for matching to work.
+        var wordCount = userExpertisePrompt.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        string correctedQuery = userExpertisePrompt.Trim();
 
-        string correctedQuery;
-        if (wordCount < 10)
-        {
-            correctedQuery = userExpertisePrompt.Trim();
-        }
-        else
+        if (wordCount >= 10)
         {
             try
             {
@@ -63,82 +79,54 @@ public class JobApplicationService
                     Clean up typos and rewrite the user's text into a clear, concise professional statement or search query.
                     Return ONLY the corrected text, with no extra conversational filler.
                     """;
-
-                correctedQuery = await _llmClient.CompleteAsync(cleanupSystemPrompt, userExpertisePrompt);
-                if (string.IsNullOrWhiteSpace(correctedQuery))
+                var cleaned = await _llmClient.CompleteAsync(cleanupSystemPrompt, userExpertisePrompt);
+                if (!string.IsNullOrWhiteSpace(cleaned))
                 {
-                    correctedQuery = userExpertisePrompt.Trim();
+                    correctedQuery = cleaned;
                 }
             }
-            catch (LlmExtractionException ex) when (ex.Message.Contains("429"))
+            catch (LlmExtractionException)
             {
-                correctedQuery = userExpertisePrompt.Trim();
+                // Keep the trimmed original — matching still works fine without cleanup.
             }
         }
 
-        var queryVector = await _llmClient.GetEmbeddingAsync(correctedQuery, isQuery: true);
-        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 4);
-
-        var relevantJobs = await _context.JobApplications
-            .Where(j => matchedJobIds.Contains(j.Id))
-            .ToListAsync();
+        // Core matching: pure vector search, no LLM call, cannot fail on quota.
+        var relevantJobs = await FindMatchingJobsAsync(correctedQuery, isQuery: true, limit: 4);
 
         if (!relevantJobs.Any())
         {
             return new AskResponseDto
             {
-                Answer = $"I interpreted your query as: \"{correctedQuery}\", but I couldn't find any matching jobs in your saved records.",
-                Sources = new List<string>()
+                Answer = $"I interpreted your request as: \"{correctedQuery}\", but couldn't find any saved jobs to match. Try saving more postings first.",
             };
         }
 
-        var sources = new List<string>();
-        var jobSummaries = string.Join("\n---\n", relevantJobs.Select(j =>
-        {
-            sources.Add($"{j.RoleTitle} at {j.Company}");
-            return $"Company: {j.Company}\nRole: {j.RoleTitle}\nDescription: {j.Description}\nSalary: {j.SalaryRange ?? "N/A"}\nURL: {j.PostingUrl ?? "N/A"}";
-        }));
-
-        string analysis;
+        // Optional written blurb — one LLM call, degrades to a generic sentence on any failure.
+        string message;
         try
         {
-            const string matchSystemPrompt = """
-    You are an expert AI career matchmaker. Analyze the provided saved job postings against the
-    user's background/request.
-
-    If one or more postings genuinely match what the user is looking for, recommend the best options,
-    explain briefly why they fit, and highlight key requirements or links.
-
-    If NONE of the postings are a reasonable match (e.g. the user wants a completely different field,
-    role type, or industry than anything saved), do NOT list or explain each unrelated job individually.
-    Instead, respond with ONLY a short message like: "No saved jobs matching your request were found.
-    You may want to search again once you've saved postings in this area." Do not pad this with a
-    breakdown of why each saved job doesn't fit.
-    """;
-
-            var matchUserPrompt = $"""
-                User's background/query: "{correctedQuery}"
-
-                Relevant saved job postings retrieved from the vector database:
-                {jobSummaries}
+            const string blurbSystemPrompt = """
+                You are a friendly career assistant. In 1-2 short, warm sentences, tell the user
+                you found saved job postings that might match their request. Do not list job
+                details individually — those are shown separately below your message.
                 """;
-
-            analysis = await _llmClient.CompleteAsync(matchSystemPrompt, matchUserPrompt);
-            if (string.IsNullOrWhiteSpace(analysis))
-            {
-                analysis = "Recommended based on your profile skills and job criteria.";
-            }
+            var blurbUserPrompt = $"User's request: \"{correctedQuery}\"\nNumber of matches found: {relevantJobs.Count}";
+            var blurb = await _llmClient.CompleteAsync(blurbSystemPrompt, blurbUserPrompt);
+            message = string.IsNullOrWhiteSpace(blurb)
+                ? $"Here are {relevantJobs.Count} saved job(s) that might match \"{correctedQuery}\":"
+                : blurb;
         }
-        catch (LlmExtractionException ex) when (ex.Message.Contains("429"))
+        catch (LlmExtractionException)
         {
-            analysis = "Rate limit reached, so here are your top matches by similarity (no written analysis this time):\n" +
-                string.Join("\n", relevantJobs.Select(j => $"- {j.RoleTitle} at {j.Company}"));
+            message = $"Here are {relevantJobs.Count} saved job(s) that might match \"{correctedQuery}\":";
         }
 
         return new AskResponseDto
         {
-            Answer = $"Interpreted Query: \"{correctedQuery}\"\n\nMatch Analysis:\n{analysis}",
-            Sources = sources.Distinct().ToList()
+            Answer = message,
+            Sources = relevantJobs.Select(j => $"{j.RoleTitle} at {j.Company}").ToList(),
+            Jobs = relevantJobs.Select(JobSummaryDto.FromEntity).ToList()
         };
     }
     public async Task<IEnumerable<JobApplication>> GetJobsAsync(string? search, string? keyword)
@@ -188,31 +176,12 @@ public class JobApplicationService
         if (string.IsNullOrWhiteSpace(resumeText))
             return Enumerable.Empty<JobApplication>();
 
-        // 1. Generate an embedding vector directly from the user's resume text
-        var queryVector = await _llmClient.GetEmbeddingAsync(resumeText, isQuery: true);
-
-        // 2. Search Qdrant for the most similar job embeddings (ranked by similarity)
-        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 5);
-
-        // 3. Fetch and return the matching jobs from your PostgreSQL database
-        return await _context.JobApplications
-            .Include(j => j.Keywords)
-            .Where(j => matchedJobIds.Contains(j.Id))
-            .ToListAsync();
+        return await FindMatchingJobsAsync(resumeText, isQuery: true, limit: 5);
     }
+
     public async Task<IEnumerable<JobApplication>> MatchResumeKeywordsAsync(string keywords)
     {
-        // 1. Convert the extracted keywords into a single vector array
-        var queryVector = await _llmClient.GetEmbeddingAsync(keywords, isQuery: true);
-
-        // 2. Search the Qdrant DB for the top 5 matches
-        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 5);
-
-        // 3. Return the exact same job records from PostgreSQL, including their Keywords
-        return await _context.JobApplications
-            .Include(j => j.Keywords)
-            .Where(j => matchedJobIds.Contains(j.Id))
-            .ToListAsync();
+        return await FindMatchingJobsAsync(keywords, isQuery: true, limit: 5);
     }
     public async Task<IEnumerable<string>> GetAllKeywordNamesAsync()
     {
