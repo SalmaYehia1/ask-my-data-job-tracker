@@ -1,0 +1,128 @@
+body {
+  background-color: #F8FAFC;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  color: #0F172A;
+  margin: 0;
+  padding: 0;
+}
+
+.wrap {
+  max-width: 720px;
+  margin: 40px auto;
+  padding: 0 20px;
+  text-align: center;
+}
+
+header h1 {
+  font-size: 28px;
+  margin: 8px 0;
+  color: #1E293B;
+}
+
+.eyebrow {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #64748B;
+  font-weight: 600;
+  margin-bottom: 0;
+}
+
+.sub {
+  color: #64748B;
+  font-size: 15px;
+  margin-bottom: 24px;
+}
+
+.paste-panel {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+  margin-bottom: 16px;
+}
+
+.paste-panel-head {
+  display: flex;
+  justify-content: space-between;
+  background: #F1F5F9;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: #64748B;
+  font-weight: 600;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+textarea {
+  width: 100%;
+  height: 160px;
+  border: none;
+  padding: 16px;
+  font-size: 14px;
+  font-family: inherit;
+  box-sizing: border-box;
+  resize: vertical;
+  outline: none;
+  background: transparent;
+  color: #1E293B;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+button.extract {
+  background: #0F172A;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+button.extract:hover {
+  background: #1E293B;
+}
+
+button.extract:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.status {
+  font-size: 14px;
+  color: #64748B;
+}
+
+.status.err {
+  color: #EF4444;
+}
+
+.result {
+  display: none;
+}
+
+.result.show {
+  display: block;
+}
+
+.error-card {
+  background: #FEF2F2;
+  border: 1px solid #FCA5A5;
+  border-radius: 8px;
+  padding: 16px;
+  text-align: left;
+  color: #991B1B;
+}
+
+.error-label {
+  font-weight: 700;
+  margin: 0 0 4px 0;
+}

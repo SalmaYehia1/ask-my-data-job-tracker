@@ -1,5 +1,5 @@
-using AskMyData.Api.Models;
 using Microsoft.EntityFrameworkCore;
+using AskMyData.Api.Models;
 
 namespace AskMyData.Api.Data;
 
@@ -10,6 +10,7 @@ public class AppDbContext : DbContext
     public DbSet<JobApplication> JobApplications => Set<JobApplication>();
     public DbSet<ApplicationStatus> ApplicationStatuses => Set<ApplicationStatus>();
     public DbSet<Keyword> Keywords => Set<Keyword>();
+    // public DbSet<Resume> Resumes => Set<Resume>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
