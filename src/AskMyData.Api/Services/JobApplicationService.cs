@@ -36,19 +36,31 @@ public class JobApplicationService
 
     // Shared by chat-match, resume-file-match, and resume-keyword-match — one place
     // that knows how to go from free text to ranked JobApplication entities via Qdrant.
+    // Cosine similarity below this is treated as "not actually related" — tune this
+    // by logging real scores for a few good and bad queries against your own data.
+    private const float MinRelevanceScore = 0.5f;
+
     private async Task<List<JobApplication>> FindMatchingJobsAsync(string text, bool isQuery, int limit)
     {
         var vector = await _llmClient.GetEmbeddingAsync(text, isQuery: isQuery);
-        var matchedIds = await _vectorStore.SearchAsync(vector, limit);
+        var matches = await _vectorStore.SearchAsync(vector, limit);
+
+        var relevantIds = matches
+            .Where(m => m.Score >= MinRelevanceScore)
+            .Select(m => m.Id)
+            .ToList();
+
+        if (relevantIds.Count == 0)
+            return new List<JobApplication>();
 
         var jobs = await _context.JobApplications
             .Include(j => j.Keywords)
-            .Where(j => matchedIds.Contains(j.Id))
+            .Where(j => relevantIds.Contains(j.Id))
             .ToListAsync();
 
-        // Qdrant already ranks matchedIds best-first; EF's Contains() doesn't preserve
+        // Qdrant already ranks by score, best-first; EF's Contains() doesn't preserve
         // that order, so re-sort the fetched jobs to match Qdrant's ranking.
-        return matchedIds
+        return relevantIds
             .Select(id => jobs.FirstOrDefault(j => j.Id == id))
             .Where(j => j != null)
             .Select(j => j!)

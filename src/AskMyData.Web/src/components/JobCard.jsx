@@ -55,11 +55,11 @@ export default function JobCard({ job }) {
 
       {job.keywords?.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "12px" }}>
-          {job.keywords.slice(0, 6).map((k) => (
-            <span key={k.id} style={{
+          {job.keywords.slice(0, 6).map((k, i) => (
+            <span key={k?.id ?? k ?? i} style={{
               background: "#F3F4F6", color: "#374151", fontSize: "11px",
               padding: "3px 8px", borderRadius: "6px", fontWeight: 500, border: "1px solid #E5E7EB"
-            }}>{k.name}</span>
+            }}>{typeof k === "string" ? k : k.name}</span>
           ))}
           {job.keywords.length > 6 && (
             <span style={{ fontSize: "11px", color: "#9CA3AF", padding: "3px 4px" }}>+{job.keywords.length - 6} more</span>

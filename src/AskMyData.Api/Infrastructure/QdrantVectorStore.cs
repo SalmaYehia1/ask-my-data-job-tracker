@@ -42,7 +42,7 @@ public class QdrantVectorStore : IVectorStore
         );
     }
 
-    public async Task<IReadOnlyList<Guid>> SearchAsync(float[] queryVector, int limit)
+    public async Task<IReadOnlyList<(Guid Id, float Score)>> SearchAsync(float[] queryVector, int limit)
     {
         await EnsureCollectionAsync();
 
@@ -52,7 +52,7 @@ public class QdrantVectorStore : IVectorStore
             limit: (ulong)limit
         );
 
-        var matchedIds = new List<Guid>();
+        var matches = new List<(Guid Id, float Score)>();
         foreach (var hit in searchResults)
         {
             // hit.Id is a protobuf oneof — .ToString() gives a debug-formatted string, not a bare UUID.
@@ -60,11 +60,11 @@ public class QdrantVectorStore : IVectorStore
             var idValue = !string.IsNullOrEmpty(hit.Id.Uuid) ? hit.Id.Uuid : hit.Id.ToString();
             if (Guid.TryParse(idValue, out var parsedGuid))
             {
-                matchedIds.Add(parsedGuid);
+                matches.Add((parsedGuid, hit.Score));
             }
         }
 
-        return matchedIds;
+        return matches;
     }
 
     public async Task DeleteAsync(Guid id)

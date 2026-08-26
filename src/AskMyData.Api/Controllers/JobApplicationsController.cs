@@ -51,7 +51,7 @@ public class JobApplicationsController : ControllerBase
         try
         {
             var matchResponse = await service.MatchJobsWithExpertiseAsync(request.Prompt);
-            return Ok(new { response = matchResponse.Answer, sources = matchResponse.Sources });
+            return Ok(new { response = matchResponse.Answer, sources = matchResponse.Sources, jobs = matchResponse.Jobs });
         }
         catch (Exception ex)
         {

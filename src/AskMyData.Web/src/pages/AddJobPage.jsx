@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { extractAndSaveJob, chatMatch } from "../services/api";
 import ResultCard from "../components/ResultCard";
+import JobCard from "../components/JobCard";
 
 export default function AddJobPage() {
   const [rawText, setRawText] = useState("");
@@ -14,6 +15,7 @@ export default function AddJobPage() {
 
   const [chatPrompt, setChatPrompt] = useState("");
   const [chatReply, setChatReply] = useState("");
+  const [matchedJobs, setMatchedJobs] = useState([]);
   const [chatting, setChatting] = useState(false);
 
   async function handleExtractAndSave() {
@@ -49,9 +51,11 @@ export default function AddJobPage() {
 
     setChatting(true);
     setChatReply("");
+    setMatchedJobs([]);
     try {
       const data = await chatMatch(chatPrompt);
       setChatReply(data.response || data.error);
+      setMatchedJobs(data.jobs || []);
     } catch (err) {
       setChatReply(err.message || "Failed to connect to AI assistant.");
     } finally {
@@ -144,6 +148,13 @@ export default function AddJobPage() {
         {chatReply && (
           <div style={{ marginTop: "16px", background: "#F1F5F9", color: "#1E293B", padding: "16px", borderRadius: "8px", whiteSpace: "pre-wrap", fontSize: "14px", border: "1px solid #CBD5E1" }}>
             {chatReply}
+          </div>
+        )}
+        {matchedJobs.length > 0 && (
+          <div style={{ marginTop: "12px", display: "grid", gap: "12px" }}>
+            {matchedJobs.map((job) => (
+              <JobCard key={job.id} job={job} />
+            ))}
           </div>
         )}
       </div>
