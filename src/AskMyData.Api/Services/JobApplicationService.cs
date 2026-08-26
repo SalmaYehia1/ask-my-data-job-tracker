@@ -38,7 +38,7 @@ public class JobApplicationService
     // that knows how to go from free text to ranked JobApplication entities via Qdrant.
     // Cosine similarity below this is treated as "not actually related" — tune this
     // by logging real scores for a few good and bad queries against your own data.
-    private const float MinRelevanceScore = 0.5f;
+    private const float MinRelevanceScore = 0.6f;
 
     private async Task<List<JobApplication>> FindMatchingJobsAsync(string text, bool isQuery, int limit)
     {
