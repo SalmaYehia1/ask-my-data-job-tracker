@@ -45,6 +45,16 @@ export default function AddJobPage() {
     }
   }
 
+  function handleClearForm() {
+    setRawText("");
+    setPostingUrl("");
+    setResult(null);
+    setErrorMsg(null);
+    setSaveSuccess(false);
+    setStatus("");
+    setStatusErr(false);
+  }
+
   async function handleChatMatch(e) {
     e.preventDefault();
     if (!chatPrompt.trim()) return;
@@ -104,6 +114,18 @@ export default function AddJobPage() {
         <button className="extract" onClick={handleExtractAndSave} disabled={loading}>
           {loading ? "Extracting & Saving..." : "Extract & Save"}
         </button>
+        {(rawText || result || errorMsg) && !loading && (
+          <button
+            onClick={handleClearForm}
+            style={{
+              background: "none", border: "1px solid #CBD5E1", color: "#64748B",
+              borderRadius: "8px", padding: "10px 16px", fontWeight: 600, fontSize: "14px",
+              cursor: "pointer",
+            }}
+          >
+            Clear
+          </button>
+        )}
         <span className={statusErr ? "status err" : "status"}>{status}</span>
       </div>
 
@@ -151,10 +173,15 @@ export default function AddJobPage() {
           </div>
         )}
         {matchedJobs.length > 0 && (
-          <div style={{ marginTop: "12px", display: "grid", gap: "12px" }}>
-            {matchedJobs.map((job) => (
-              <JobCard key={job.id} job={job} />
-            ))}
+          <div style={{ marginTop: "16px" }}>
+            <p style={{ fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.05em", color: "#6B7280", marginBottom: "10px", fontWeight: 600 }}>
+              {matchedJobs.length} Match{matchedJobs.length === 1 ? "" : "es"}
+            </p>
+            <div style={{ display: "grid", gap: "12px" }}>
+              {matchedJobs.map((job) => (
+                <JobCard key={job.id} job={job} />
+              ))}
+            </div>
           </div>
         )}
       </div>

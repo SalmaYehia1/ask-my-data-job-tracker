@@ -52,17 +52,32 @@ export default function JobsList() {
   return (
     <div style={{ textAlign: "left" }}>
       <div style={{ display: "flex", gap: "12px", marginBottom: "20px", flexWrap: "wrap" }}>
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by role, company, or description..."
-          style={{
-            flex: "1 1 260px", padding: "10px 14px", borderRadius: "8px",
-            border: "1px solid #CBD5E1", fontSize: "14px", outline: "none",
-            background: "#fff", color: "#1F2937"
-          }}
-        />
+        <div style={{ position: "relative", flex: "1 1 260px" }}>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by role, company, or description..."
+            style={{
+              width: "100%", padding: "10px 36px 10px 14px", borderRadius: "8px",
+              border: "1px solid #CBD5E1", fontSize: "14px", outline: "none",
+              background: "#fff", color: "#1F2937", boxSizing: "border-box"
+            }}
+          />
+          {search && (
+            <button
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              style={{
+                position: "absolute", right: "10px", top: "50%", transform: "translateY(-50%)",
+                background: "none", border: "none", color: "#9CA3AF", cursor: "pointer",
+                fontSize: "16px", lineHeight: 1, padding: "4px",
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
         <select
           value={selectedKeyword}
           onChange={(e) => setSelectedKeyword(e.target.value)}
@@ -83,6 +98,12 @@ export default function JobsList() {
 
       {!loading && !error && jobs.length === 0 && (
         <p style={{ color: "#9CA3AF", fontStyle: "italic" }}>No jobs found. Try a different search or filter.</p>
+      )}
+
+      {!loading && !error && jobs.length > 0 && (
+        <p style={{ color: "#9CA3AF", fontSize: "13px", marginBottom: "12px" }}>
+          {jobs.length} job{jobs.length === 1 ? "" : "s"} found
+        </p>
       )}
 
       <div style={{ display: "grid", gap: "12px" }}>
@@ -107,8 +128,11 @@ export default function JobsList() {
                 fontSize: "14px",
                 cursor: "pointer", 
                 height: "fit-content",
-                whiteSpace: "nowrap"
+                whiteSpace: "nowrap",
+                transition: "background 0.15s",
               }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "#FEE2E2")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "#FEF2F2")}
             >
               Delete
             </button>

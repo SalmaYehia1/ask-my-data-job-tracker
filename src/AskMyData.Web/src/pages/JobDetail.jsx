@@ -49,35 +49,41 @@ export default function JobDetail() {
       </button>
 
       <div style={{ background: "#fff", border: "1px solid #E5E7EB", borderRadius: "12px", padding: "28px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", marginBottom: "16px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", marginBottom: "16px", flexWrap: "wrap" }}>
           <div>
             <h2 style={{ margin: "0 0 4px 0", color: "#0F172A" }}>{job.roleTitle}</h2>
             <p style={{ margin: 0, fontSize: "15px", color: "#64748B" }}>{job.company}</p>
           </div>
-          <button
-            onClick={() => job.postingUrl && window.open(job.postingUrl, "_blank", "noopener,noreferrer")}
-            disabled={!job.postingUrl}
-            style={{
-              background: job.postingUrl ? "#0F172A" : "#E5E7EB",
-              color: job.postingUrl ? "#fff" : "#9CA3AF",
-              border: "none", borderRadius: "8px", padding: "10px 20px",
-              fontWeight: 600, fontSize: "14px", cursor: job.postingUrl ? "pointer" : "not-allowed",
-              whiteSpace: "nowrap",
-            }}
-          >
-            Apply Now
-          </button>
-          <button
-            onClick={handleDelete}
-            disabled={deleting}
-            style={{
-              background: "#fff", color: "#DC2626", border: "1px solid #FCA5A5",
-              borderRadius: "8px", padding: "10px 20px", fontWeight: 600, fontSize: "14px",
-              cursor: deleting ? "not-allowed" : "pointer", whiteSpace: "nowrap",
-            }}
-          >
-            {deleting ? "Deleting..." : "Delete"}
-          </button>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              onClick={() => job.postingUrl && window.open(job.postingUrl, "_blank", "noopener,noreferrer")}
+              disabled={!job.postingUrl}
+              style={{
+                background: job.postingUrl ? "#0F172A" : "#E5E7EB",
+                color: job.postingUrl ? "#fff" : "#9CA3AF",
+                border: "none", borderRadius: "8px", padding: "10px 20px",
+                fontWeight: 600, fontSize: "14px", cursor: job.postingUrl ? "pointer" : "not-allowed",
+                whiteSpace: "nowrap", transition: "background 0.15s",
+              }}
+              onMouseEnter={(e) => job.postingUrl && (e.currentTarget.style.background = "#1E293B")}
+              onMouseLeave={(e) => job.postingUrl && (e.currentTarget.style.background = "#0F172A")}
+            >
+              Apply Now
+            </button>
+            <button
+              onClick={handleDelete}
+              disabled={deleting}
+              style={{
+                background: "#fff", color: "#DC2626", border: "1px solid #FCA5A5",
+                borderRadius: "8px", padding: "10px 20px", fontWeight: 600, fontSize: "14px",
+                cursor: deleting ? "not-allowed" : "pointer", whiteSpace: "nowrap", transition: "background 0.15s",
+              }}
+              onMouseEnter={(e) => !deleting && (e.currentTarget.style.background = "#FEF2F2")}
+              onMouseLeave={(e) => !deleting && (e.currentTarget.style.background = "#fff")}
+            >
+              {deleting ? "Deleting..." : "Delete"}
+            </button>
+          </div>
         </div>
 
         {job.salaryRange && (

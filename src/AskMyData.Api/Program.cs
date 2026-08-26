@@ -14,6 +14,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 // Register the missing services for DB & Vector store
 builder.Services.AddScoped<JobApplicationService>();
+builder.Services.AddScoped<JobMatchingService>();
 builder.Services.AddScoped<IVectorStore, QdrantVectorStore>();
 
 builder.Services.AddCors(options =>
