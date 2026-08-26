@@ -7,6 +7,7 @@ public class QdrantVectorStore : IVectorStore
 {
     private readonly QdrantClient _client;
     private const string CollectionName = "jobapplications";
+    private const int VectorSize = 1536; // must match GeminiLlmClient.EmbeddingDimensions
 
     public QdrantVectorStore(IConfiguration configuration)
     {
@@ -16,21 +17,8 @@ public class QdrantVectorStore : IVectorStore
 
     public async Task UpsertAsync(Guid id, float[] vector, Dictionary<string, object> payload)
     {
-        // 1. Ensure collection exists before upserting
-        var collections = await _client.ListCollectionsAsync();
-        if (!collections.Contains(CollectionName))
-        {
-            await _client.CreateCollectionAsync(
-                collectionName: CollectionName,
-                vectorsConfig: new VectorParams
-                {
-                    Size = 1536,
-                    Distance = Distance.Cosine
-                }
-            );
-        }
+        await EnsureCollectionAsync();
 
-        // 2. Map dictionary payload to Qdrant Map schema
         var qdrantPayload = new Dictionary<string, Value>();
         foreach (var kvp in payload)
         {
@@ -40,7 +28,6 @@ public class QdrantVectorStore : IVectorStore
             }
         }
 
-        // 3. Upsert the point
         await _client.UpsertAsync(
             collectionName: CollectionName,
             points: new List<PointStruct>
@@ -55,11 +42,52 @@ public class QdrantVectorStore : IVectorStore
         );
     }
 
+    public async Task<IReadOnlyList<Guid>> SearchAsync(float[] queryVector, int limit)
+    {
+        await EnsureCollectionAsync();
+
+        var searchResults = await _client.QueryAsync(
+            collectionName: CollectionName,
+            query: queryVector,
+            limit: (ulong)limit
+        );
+
+        var matchedIds = new List<Guid>();
+        foreach (var hit in searchResults)
+        {
+            // hit.Id is a protobuf oneof — .ToString() gives a debug-formatted string, not a bare UUID.
+            // Read .Uuid directly (falls back to .ToString() if this point ever used a numeric ID instead).
+            var idValue = !string.IsNullOrEmpty(hit.Id.Uuid) ? hit.Id.Uuid : hit.Id.ToString();
+            if (Guid.TryParse(idValue, out var parsedGuid))
+            {
+                matchedIds.Add(parsedGuid);
+            }
+        }
+
+        return matchedIds;
+    }
+
     public async Task DeleteAsync(Guid id)
     {
         await _client.DeleteAsync(
             collectionName: CollectionName,
-            ids: new List<Guid> { id }
+            ids: new[] { (PointId)id }
         );
+    }
+
+    private async Task EnsureCollectionAsync()
+    {
+        var collections = await _client.ListCollectionsAsync();
+        if (!collections.Contains(CollectionName))
+        {
+            await _client.CreateCollectionAsync(
+                collectionName: CollectionName,
+                vectorsConfig: new VectorParams
+                {
+                    Size = VectorSize,
+                    Distance = Distance.Cosine
+                }
+            );
+        }
     }
 }

@@ -1,13 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Qdrant.Client;
-using Qdrant.Client.Grpc;
 using AskMyData.Api.Data;
 using AskMyData.Api.DTOs;
 using AskMyData.Api.Infrastructure;
 using AskMyData.Api.Models;
-
+using AskMyData.Api.Exceptions;
 namespace AskMyData.Api.Services;
 
 public class JobApplicationService
@@ -28,14 +26,15 @@ public class JobApplicationService
         if (string.IsNullOrWhiteSpace(query))
             return Enumerable.Empty<JobApplication>();
 
-        var lowerQuery = query.ToLower().Trim();
+        var q = query.Trim();
         return await _context.JobApplications
-            .Where(j => (j.RoleTitle != null && j.RoleTitle.ToLower().Contains(lowerQuery)) || 
-                        (j.Company != null && j.Company.ToLower().Contains(lowerQuery)) ||
-                        (j.Description != null && j.Description.ToLower().Contains(lowerQuery)))
+            .Where(j => (j.RoleTitle != null && EF.Functions.ILike(j.RoleTitle, $"%{q}%")) ||
+                        (j.Company != null && EF.Functions.ILike(j.Company, $"%{q}%")) ||
+                        (j.Description != null && EF.Functions.ILike(j.Description, $"%{q}%")))
             .ToListAsync();
     }
-public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExpertisePrompt)
+
+    public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExpertisePrompt)
     {
         if (string.IsNullOrWhiteSpace(userExpertisePrompt))
         {
@@ -46,47 +45,44 @@ public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExperti
             };
         }
 
-        // 1. Correct spelling and understand intent using Gemini LLM first
-        var cleanupPrompt = $@"
-            You are an AI assistant text cleaner and spelling corrector. 
-            The user typed the following career/job search prompt, which may contain typos or bad spelling:
-            ""{userExpertisePrompt}""
+        var wordCount = userExpertisePrompt
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Length;
 
-            Clean up any spelling mistakes, fix typos, and rewrite it into a clear, concise professional statement or search query. 
-            Return ONLY the corrected, clean query text without extra conversational filler.
-        ";
-
-        var correctedDto = await _llmClient.ExtractJobApplicationAsync(cleanupPrompt);
-        var correctedQuery = !string.IsNullOrWhiteSpace(correctedDto.Description) 
-            ? correctedDto.Description 
-            : userExpertisePrompt;
-
-        // 2. Query Qdrant for semantic vector matches
-        var queryVector = new float[1536]; 
-        var qdrantClient = new QdrantClient("localhost", 6344);
-        var searchResults = await qdrantClient.QueryAsync(
-            collectionName: "jobapplications",
-            query: queryVector,
-            limit: 4
-        );
-
-        var sources = new List<string>();
-        var matchedJobIds = new List<Guid>();
-
-        foreach (var hit in searchResults)
+        string correctedQuery;
+        if (wordCount < 10)
         {
-            if (Guid.TryParse(hit.Id.ToString(), out var parsedGuid))
+            correctedQuery = userExpertisePrompt.Trim();
+        }
+        else
+        {
+            try
             {
-                matchedJobIds.Add(parsedGuid);
+                const string cleanupSystemPrompt = """
+                    You are a text cleaner and spelling corrector for a career/job search assistant.
+                    Clean up typos and rewrite the user's text into a clear, concise professional statement or search query.
+                    Return ONLY the corrected text, with no extra conversational filler.
+                    """;
+
+                correctedQuery = await _llmClient.CompleteAsync(cleanupSystemPrompt, userExpertisePrompt);
+                if (string.IsNullOrWhiteSpace(correctedQuery))
+                {
+                    correctedQuery = userExpertisePrompt.Trim();
+                }
+            }
+            catch (LlmExtractionException ex) when (ex.Message.Contains("429"))
+            {
+                correctedQuery = userExpertisePrompt.Trim();
             }
         }
 
-        // 3. Fetch the exact matching job records from PostgreSQL using the IDs found in Qdrant
+        var queryVector = await _llmClient.GetEmbeddingAsync(correctedQuery, isQuery: true);
+        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 4);
+
         var relevantJobs = await _context.JobApplications
             .Where(j => matchedJobIds.Contains(j.Id))
             .ToListAsync();
 
-        // If Qdrant found no matches, return an honest response (No redundant fallback needed!)
         if (!relevantJobs.Any())
         {
             return new AskResponseDto
@@ -96,30 +92,134 @@ public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExperti
             };
         }
 
-        var jobSummaries = string.Join("\n---\n", relevantJobs.Select(j => 
+        var sources = new List<string>();
+        var jobSummaries = string.Join("\n---\n", relevantJobs.Select(j =>
         {
             sources.Add($"{j.RoleTitle} at {j.Company}");
             return $"Company: {j.Company}\nRole: {j.RoleTitle}\nDescription: {j.Description}\nSalary: {j.SalaryRange ?? "N/A"}\nURL: {j.PostingUrl ?? "N/A"}";
         }));
 
-        // 4. Build the final RAG matching prompt for Gemini
-        var prompt = $@"
-            You are an expert AI career matchmaker. 
-            The user's corrected background/query is: ""{correctedQuery}""
+        string analysis;
+        try
+        {
+            const string matchSystemPrompt = """
+    You are an expert AI career matchmaker. Analyze the provided saved job postings against the
+    user's background/request.
 
-            Here are the most relevant saved job postings retrieved from the vector database:
-            {jobSummaries}
+    If one or more postings genuinely match what the user is looking for, recommend the best options,
+    explain briefly why they fit, and highlight key requirements or links.
 
-            Analyze these jobs against the user's background. Recommend the best matching options, explain why they fit, and highlight key requirements or links.
-        ";
+    If NONE of the postings are a reasonable match (e.g. the user wants a completely different field,
+    role type, or industry than anything saved), do NOT list or explain each unrelated job individually.
+    Instead, respond with ONLY a short message like: "No saved jobs matching your request were found.
+    You may want to search again once you've saved postings in this area." Do not pad this with a
+    breakdown of why each saved job doesn't fit.
+    """;
 
-        var analysisResult = await _llmClient.ExtractJobApplicationAsync(prompt);
+            var matchUserPrompt = $"""
+                User's background/query: "{correctedQuery}"
+
+                Relevant saved job postings retrieved from the vector database:
+                {jobSummaries}
+                """;
+
+            analysis = await _llmClient.CompleteAsync(matchSystemPrompt, matchUserPrompt);
+            if (string.IsNullOrWhiteSpace(analysis))
+            {
+                analysis = "Recommended based on your profile skills and job criteria.";
+            }
+        }
+        catch (LlmExtractionException ex) when (ex.Message.Contains("429"))
+        {
+            analysis = "Rate limit reached, so here are your top matches by similarity (no written analysis this time):\n" +
+                string.Join("\n", relevantJobs.Select(j => $"- {j.RoleTitle} at {j.Company}"));
+        }
 
         return new AskResponseDto
         {
-            Answer = $"Interpreted Query: \"{correctedQuery}\"\n\nMatch Analysis:\n{analysisResult.Description ?? "Recommended based on your profile skills and job criteria."}",
+            Answer = $"Interpreted Query: \"{correctedQuery}\"\n\nMatch Analysis:\n{analysis}",
             Sources = sources.Distinct().ToList()
         };
+    }
+    public async Task<IEnumerable<JobApplication>> GetJobsAsync(string? search, string? keyword)
+    {
+        var query = _context.JobApplications
+            .Include(j => j.Keywords)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim();
+            query = query.Where(j =>
+                (j.RoleTitle != null && EF.Functions.ILike(j.RoleTitle, $"%{s}%")) ||
+                (j.Company != null && EF.Functions.ILike(j.Company, $"%{s}%")) ||
+                (j.Description != null && EF.Functions.ILike(j.Description, $"%{s}%")));
+        }
+
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            query = query.Where(j => j.Keywords.Any(k => k.Name == keyword));
+        }
+
+        return await query.OrderByDescending(j => j.CreatedAt).ToListAsync();
+    }
+    public async Task<bool> DeleteJobAsync(Guid id)
+    {
+        var job = await _context.JobApplications
+            .Include(j => j.Keywords)
+            .FirstOrDefaultAsync(j => j.Id == id);
+
+        if (job == null)
+            return false;
+
+        // Clear the many-to-many keyword links first (doesn't delete the Keyword rows
+        // themselves, since other jobs may still reference them)
+        job.Keywords.Clear();
+        _context.JobApplications.Remove(job);
+        await _context.SaveChangesAsync();
+
+        // Remove the corresponding vector from Qdrant so search results stay in sync
+        await _vectorStore.DeleteAsync(id);
+
+        return true;
+    }
+    public async Task<IEnumerable<JobApplication>> MatchResumeByEmbeddingAsync(string resumeText)
+    {
+        if (string.IsNullOrWhiteSpace(resumeText))
+            return Enumerable.Empty<JobApplication>();
+
+        // 1. Generate an embedding vector directly from the user's resume text
+        var queryVector = await _llmClient.GetEmbeddingAsync(resumeText, isQuery: true);
+
+        // 2. Search Qdrant for the most similar job embeddings (ranked by similarity)
+        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 5);
+
+        // 3. Fetch and return the matching jobs from your PostgreSQL database
+        return await _context.JobApplications
+            .Include(j => j.Keywords)
+            .Where(j => matchedJobIds.Contains(j.Id))
+            .ToListAsync();
+    }
+    public async Task<IEnumerable<JobApplication>> MatchResumeKeywordsAsync(string keywords)
+    {
+        // 1. Convert the extracted keywords into a single vector array
+        var queryVector = await _llmClient.GetEmbeddingAsync(keywords, isQuery: true);
+
+        // 2. Search the Qdrant DB for the top 5 matches
+        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 5);
+
+        // 3. Return the exact same job records from PostgreSQL, including their Keywords
+        return await _context.JobApplications
+            .Include(j => j.Keywords)
+            .Where(j => matchedJobIds.Contains(j.Id))
+            .ToListAsync();
+    }
+    public async Task<IEnumerable<string>> GetAllKeywordNamesAsync()
+    {
+        return await _context.Keywords
+            .OrderBy(k => k.Name)
+            .Select(k => k.Name)
+            .ToListAsync();
     }
     public async Task<JobApplication> ExtractAndSaveAsync(ExtractRequestDto request)
     {
@@ -138,8 +238,12 @@ public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExperti
         var uniqueString = $"{dto.Company?.Trim().ToLower()}_{dto.RoleTitle?.Trim().ToLower()}";
         var id = GenerateDeterministicGuid(uniqueString);
 
-        var existingApp = await _context.JobApplications.FindAsync(id);
-        
+        // Include Keywords so EF's change tracker knows the current collection state —
+        // required for updating the many-to-many join table correctly on re-save.
+        var existingApp = await _context.JobApplications
+            .Include(j => j.Keywords)
+            .FirstOrDefaultAsync(j => j.Id == id);
+
         JobApplication application;
         if (existingApp != null)
         {
@@ -167,9 +271,47 @@ public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExperti
             _context.JobApplications.Add(application);
         }
 
+        // Map extracted keyword strings to Keyword entities, reusing existing rows
+        // (case-insensitive match) instead of creating duplicates every save.
+        application.Keywords.Clear();
+        if (dto.Keywords is { Count: > 0 })
+        {
+            var cleanNames = dto.Keywords
+                .Where(k => !string.IsNullOrWhiteSpace(k))
+                .Select(k => k.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var existingKeywords = await _context.Keywords
+                .Where(k => cleanNames.Contains(k.Name))
+                .ToListAsync();
+
+            foreach (var name in cleanNames)
+            {
+                var match = existingKeywords.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (match != null)
+                {
+                    application.Keywords.Add(match);
+                }
+                else
+                {
+                    var newKeyword = new Keyword { Name = name };
+                    _context.Keywords.Add(newKeyword);
+                    application.Keywords.Add(newKeyword);
+                }
+            }
+        }
+
         await _context.SaveChangesAsync();
 
-        var dummyVector = new float[1536]; 
+        // Embed the real posting content, including extracted keywords — this gives
+        // Qdrant similarity search more signal than the free-text description alone.
+        var keywordsText = application.Keywords.Any()
+            ? string.Join(", ", application.Keywords.Select(k => k.Name))
+            : string.Empty;
+        var embeddingText = $"{application.RoleTitle} at {application.Company}\n{application.Description}\nKeywords: {keywordsText}";
+        var vector = await _llmClient.GetEmbeddingAsync(embeddingText, isQuery: false);
+
         var payload = new Dictionary<string, object>
         {
             { "company", application.Company },
@@ -177,7 +319,7 @@ public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExperti
             { "postingUrl", application.PostingUrl ?? string.Empty }
         };
 
-        await _vectorStore.UpsertAsync(application.Id, dummyVector, payload);
+        await _vectorStore.UpsertAsync(application.Id, vector, payload);
 
         return application;
     }

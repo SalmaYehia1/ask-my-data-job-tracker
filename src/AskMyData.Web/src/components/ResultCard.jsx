@@ -1,24 +1,6 @@
+// src/AskMyData.Web/src/components/ResultCard.jsx
 import React from 'react';
-
-function Field({ label, value, mono, missing }) {
-  return (
-    <div style={{ marginBottom: '16px' }}>
-      <p style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6B7280', marginBottom: '4px', fontWeight: 600 }}>{label}</p>
-      {missing ? (
-        <p style={{ color: '#9CA3AF', fontStyle: 'italic', fontSize: '14px', margin: 0 }}>Not mentioned</p>
-      ) : (
-        <p style={{ 
-          fontSize: '14px', 
-          color: '#1F2937', 
-          lineHeight: '1.5', 
-          margin: 0,
-          whiteSpace: mono ? 'pre-wrap' : 'normal',
-          fontFamily: mono ? 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' : 'inherit'
-        }}>{value}</p>
-      )}
-    </div>
-  );
-}
+import Field from './Field';
 
 export default function ResultCard({ result }) {
   return (
@@ -35,7 +17,11 @@ export default function ResultCard({ result }) {
       <Field label="Salary Range" value={result.salaryRange} missing={!result.salaryRange} />
       <Field
         label="Posting URL"
-        value={<a href={result.postingUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB', textDecoration: 'none' }}>{result.postingUrl}</a>}
+        value={result.postingUrl ? (
+          <a href={result.postingUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB', textDecoration: 'none' }}>
+            {result.postingUrl}
+          </a>
+        ) : null}
         missing={!result.postingUrl}
       />
       <Field label="Description" value={result.description} mono missing={!result.description} />
@@ -44,8 +30,8 @@ export default function ResultCard({ result }) {
         <p style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6B7280', marginBottom: '8px', fontWeight: 600 }}>Keywords</p>
         {result.keywords?.length ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-            {result.keywords.map((k, i) => (
-              <span key={i} style={{
+            {result.keywords.map((k) => (
+              <span key={k.id} style={{
                 background: '#F3F4F6',
                 color: '#374151',
                 fontSize: '12px',
@@ -53,7 +39,7 @@ export default function ResultCard({ result }) {
                 borderRadius: '6px',
                 fontWeight: 500,
                 border: '1px solid #E5E7EB'
-              }}>{k}</span>
+              }}>{k.name}</span>
             ))}
           </div>
         ) : (

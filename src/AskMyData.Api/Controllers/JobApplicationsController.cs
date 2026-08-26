@@ -1,10 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using AskMyData.Api.DTOs;
 using AskMyData.Api.Infrastructure;
 using AskMyData.Api.Exceptions;
 using AskMyData.Api.Services;
 using AskMyData.Api.Data;
-
+using UglyToad.PdfPig;
 namespace AskMyData.Api.Controllers;
 
 [ApiController]
@@ -14,6 +15,22 @@ public class JobApplicationsController : ControllerBase
     private readonly ILlmClient _llmClient;
 
     public JobApplicationsController(ILlmClient llmClient) => _llmClient = llmClient;
+
+    // GET /api/jobapplications?q=react&keyword=AWS
+    [HttpGet]
+    public async Task<IActionResult> GetAll([FromQuery] string? q, [FromQuery] string? keyword, [FromServices] JobApplicationService service)
+    {
+        var jobs = await service.GetJobsAsync(q, keyword);
+        return Ok(jobs);
+    }
+
+    // GET /api/jobapplications/keywords — for populating the filter dropdown
+    [HttpGet("keywords")]
+    public async Task<IActionResult> GetKeywords([FromServices] JobApplicationService service)
+    {
+        var keywords = await service.GetAllKeywordNamesAsync();
+        return Ok(keywords);
+    }
 
     [HttpGet("search")]
     public async Task<IActionResult> Search([FromQuery] string q, [FromServices] JobApplicationService service)
@@ -34,7 +51,7 @@ public class JobApplicationsController : ControllerBase
         try
         {
             var matchResponse = await service.MatchJobsWithExpertiseAsync(request.Prompt);
-            return Ok(new { response = matchResponse });
+            return Ok(new { response = matchResponse.Answer, sources = matchResponse.Sources });
         }
         catch (Exception ex)
         {
@@ -67,7 +84,6 @@ public class JobApplicationsController : ControllerBase
         {
             var result = await _llmClient.ExtractJobApplicationAsync(request.RawText);
 
-            // Hybrid fallback for preview: if AI missed it, use the manual link entered by the user
             if (string.IsNullOrWhiteSpace(result.PostingUrl) && !string.IsNullOrWhiteSpace(request.PostingUrl))
             {
                 result.PostingUrl = request.PostingUrl;
@@ -104,7 +120,6 @@ public class JobApplicationsController : ControllerBase
     {
         try
         {
-            // Controller only orchestrates HTTP flow; business logic is handled inside the service
             var savedRecord = await service.ExtractAndSaveAsync(request);
             return StatusCode(201, savedRecord);
         }
@@ -117,10 +132,61 @@ public class JobApplicationsController : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id, [FromServices] AppDbContext context)
     {
-        var job = await context.JobApplications.FindAsync(id);
+        // Include Keywords — previously missing, so the detail page had no keywords to show
+        var job = await context.JobApplications
+            .Include(j => j.Keywords)
+            .FirstOrDefaultAsync(j => j.Id == id);
+
         if (job == null)
             return NotFound(new { error = "Job application not found." });
 
         return Ok(job);
+    }
+    [HttpPost("match-resume")]
+public async Task<IActionResult> MatchResume(IFormFile file, [FromServices] JobApplicationService service)
+{
+    if (file == null || file.Length == 0 || !file.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+    {
+        return BadRequest(new { error = "Please upload a valid PDF file." });
+    }
+
+    try
+    {
+        string extractedText = "";
+        
+        // 1. Extract text from PDF
+        using (var stream = file.OpenReadStream())
+        using (var document = PdfDocument.Open(stream))
+        {
+            foreach (var page in document.GetPages())
+            {
+                extractedText += page.Text + " \n";
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(extractedText))
+        {
+            return BadRequest(new { error = "Could not extract text from the PDF." });
+        }
+
+        // 2. Perform vector embedding and search via Qdrant
+        var matchingJobs = await service.MatchResumeByEmbeddingAsync(extractedText);
+        
+        // 3. Return the structured job list to the frontend
+        return Ok(matchingJobs);
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, new { error = $"Error processing PDF: {ex.Message}" });
+    }
+}
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, [FromServices] JobApplicationService service)
+    {
+        var deleted = await service.DeleteJobAsync(id);
+        if (!deleted)
+            return NotFound(new { error = "Job application not found." });
+
+        return NoContent();
     }
 }

@@ -1,0 +1,2487 @@
+--- FILE: src/AskMyData.Web/src/main.jsx ---
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+import "./index.css";
+import App from "./App.jsx";
+
+createRoot(document.getElementById("root")).render(
+  <StrictMode>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </StrictMode>,
+);-e 
+
+
+--- FILE: src/AskMyData.Web/src/components/Field.jsx ---
+export default function Field({ label, value, mono, missing }) {
+  return (
+    <div className="field">
+      <p className="field-label">{label}</p>
+      {missing ? (
+        <p className="field-value missing">Not mentioned</p>
+      ) : (
+        <p className={mono ? 'field-value desc' : 'field-value'}>{value}</p>
+      )}
+    </div>
+  );
+}
+-e 
+
+
+--- FILE: src/AskMyData.Web/src/components/ResumeMatchmaker.jsx ---
+import { useRef, useState } from "react";
+import { matchResume } from "../services/api";
+import JobCard from "./JobCard"; 
+
+export default function ResumeMatchmaker() {
+  const fileInputRef = useRef(null);
+  const [loading, setLoading] = useState(false);
+  const [jobs, setJobs] = useState([]);
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    setLoading(true);
+    try {
+      const result = await matchResume(file);
+      setJobs(result);
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setLoading(false);
+      e.target.value = null; 
+    }
+  };
+
+  return (
+    <div style={{ textAlign: "left" }}>
+      <input 
+        type="file" 
+        accept="application/pdf" 
+        ref={fileInputRef} 
+        style={{ display: "none" }} 
+        onChange={handleFileChange} 
+      />
+      
+      <button 
+        onClick={() => fileInputRef.current.click()}
+        disabled={loading}
+        style={{ marginBottom: "20px", padding: "10px 20px", cursor: "pointer", borderRadius: "8px" }}
+      >
+        {loading ? "Embedding & Searching Qdrant..." : "Upload PDF Resume"}
+      </button>
+
+      <div style={{ display: "grid", gap: "12px" }}>
+        {jobs.map((job) => (
+          <JobCard key={job.id} job={job} />
+        ))}
+      </div>
+    </div>
+  );
+}-e 
+
+
+--- FILE: src/AskMyData.Web/src/components/ResultCard.jsx ---
+import React from 'react';
+
+function Field({ label, value, mono, missing }) {
+  return (
+    <div style={{ marginBottom: '16px' }}>
+      <p style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6B7280', marginBottom: '4px', fontWeight: 600 }}>{label}</p>
+      {missing ? (
+        <p style={{ color: '#9CA3AF', fontStyle: 'italic', fontSize: '14px', margin: 0 }}>Not mentioned</p>
+      ) : (
+        <p style={{ 
+          fontSize: '14px', 
+          color: '#1F2937', 
+          lineHeight: '1.5', 
+          margin: 0,
+          whiteSpace: mono ? 'pre-wrap' : 'normal',
+          fontFamily: mono ? 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' : 'inherit'
+        }}>{value}</p>
+      )}
+    </div>
+  );
+}
+
+export default function ResultCard({ result }) {
+  return (
+    <div style={{
+      background: '#ffffff',
+      border: '1px solid #E5E7EB',
+      borderRadius: '12px',
+      padding: '24px',
+      boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03)',
+      textAlign: 'left'
+    }}>
+      <Field label="Company" value={result.company} missing={!result.company} />
+      <Field label="Role" value={result.roleTitle} missing={!result.roleTitle} />
+      <Field label="Salary Range" value={result.salaryRange} missing={!result.salaryRange} />
+      <Field
+        label="Posting URL"
+        value={<a href={result.postingUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB', textDecoration: 'none' }}>{result.postingUrl}</a>}
+        missing={!result.postingUrl}
+      />
+      <Field label="Description" value={result.description} mono missing={!result.description} />
+      
+      <div>
+        <p style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6B7280', marginBottom: '8px', fontWeight: 600 }}>Keywords</p>
+        {result.keywords?.length ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {result.keywords.map((k) => (
+              <span key={k.id} style={{
+                background: '#F3F4F6',
+                color: '#374151',
+                fontSize: '12px',
+                padding: '4px 10px',
+                borderRadius: '6px',
+                fontWeight: 500,
+                border: '1px solid #E5E7EB'
+              }}>{k.name}</span>
+            ))}
+          </div>
+        ) : (
+          <p style={{ color: '#9CA3AF', fontStyle: 'italic', fontSize: '14px', margin: 0 }}>None found</p>
+        )}
+      </div>
+    </div>
+  );
+}-e 
+
+
+--- FILE: src/AskMyData.Web/src/components/JobCard.jsx ---
+import { useNavigate } from "react-router-dom";
+
+export default function JobCard({ job }) {
+  const navigate = useNavigate();
+
+  function handleApplyClick(e) {
+    e.stopPropagation(); // don't trigger the card's navigate-to-detail click
+    if (job.postingUrl) {
+      window.open(job.postingUrl, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  return (
+    <div
+      onClick={() => navigate(`/jobs/${job.id}`)}
+      style={{
+        background: "#fff",
+        border: "1px solid #E5E7EB",
+        borderRadius: "12px",
+        padding: "20px",
+        cursor: "pointer",
+        transition: "box-shadow 0.15s, transform 0.15s",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
+      }}
+      onMouseEnter={(e) => (e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.08)")}
+      onMouseLeave={(e) => (e.currentTarget.style.boxShadow = "0 1px 3px rgba(0,0,0,0.05)")}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+        <div style={{ textAlign: "left" }}>
+          <h3 style={{ margin: "0 0 4px 0", fontSize: "16px", color: "#0F172A" }}>{job.roleTitle}</h3>
+          <p style={{ margin: 0, fontSize: "14px", color: "#64748B" }}>{job.company}</p>
+          {job.salaryRange && (
+            <p style={{ margin: "6px 0 0 0", fontSize: "13px", color: "#059669", fontWeight: 600 }}>{job.salaryRange}</p>
+          )}
+        </div>
+
+        <button
+          onClick={handleApplyClick}
+          disabled={!job.postingUrl}
+          style={{
+            background: job.postingUrl ? "#0F172A" : "#E5E7EB",
+            color: job.postingUrl ? "#fff" : "#9CA3AF",
+            border: "none",
+            borderRadius: "8px",
+            padding: "8px 16px",
+            fontWeight: 600,
+            fontSize: "13px",
+            cursor: job.postingUrl ? "pointer" : "not-allowed",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Apply
+        </button>
+      </div>
+
+      {job.keywords?.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "12px" }}>
+          {job.keywords.slice(0, 6).map((k) => (
+            <span key={k.id} style={{
+              background: "#F3F4F6", color: "#374151", fontSize: "11px",
+              padding: "3px 8px", borderRadius: "6px", fontWeight: 500, border: "1px solid #E5E7EB"
+            }}>{k.name}</span>
+          ))}
+          {job.keywords.length > 6 && (
+            <span style={{ fontSize: "11px", color: "#9CA3AF", padding: "3px 4px" }}>+{job.keywords.length - 6} more</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}-e 
+
+
+--- FILE: src/AskMyData.Web/src/App.jsx ---
+import { Routes, Route, NavLink } from "react-router-dom";
+import JobsList from "./pages/JobsList";
+import JobDetail from "./pages/JobDetail";
+import AddJobPage from "./pages/AddJobPage";
+import ResumeMatchmaker from "./components/ResumeMatchmaker"; 
+import "./App.css";
+
+function navLinkStyle({ isActive }) {
+  return {
+    padding: "8px 16px",
+    borderRadius: "8px",
+    textDecoration: "none",
+    fontWeight: 600,
+    fontSize: "14px",
+    color: isActive ? "#fff" : "#1E293B",
+    background: isActive ? "#0F172A" : "transparent",
+  };
+}
+
+export default function App() {
+  return (
+    <div className="wrap">
+      <header>
+        <p className="eyebrow">AskMyData — RAG Job Tracker</p>
+        <h1>Job Applications</h1>
+      </header>
+
+      <nav style={{ display: "flex", gap: "8px", marginBottom: "24px", flexWrap: "wrap" }}>
+        <NavLink to="/" end style={navLinkStyle}>Browse Jobs</NavLink>
+        <NavLink to="/add" style={navLinkStyle}>Add Job</NavLink>
+        <NavLink to="/match" style={navLinkStyle}>Match Resume</NavLink> 
+      </nav>
+
+      <Routes>
+        <Route path="/" element={<JobsList />} />
+        <Route path="/jobs/:id" element={<JobDetail />} />
+        <Route path="/add" element={<AddJobPage />} />
+        <Route path="/match" element={<ResumeMatchmaker />} /> 
+      </Routes>
+    </div>
+  );
+}-e 
+
+
+--- FILE: src/AskMyData.Web/src/index.css ---
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+-e 
+
+
+--- FILE: src/AskMyData.Web/src/pages/AddJobPage.jsx ---
+import { useState } from "react";
+import { extractAndSaveJob, chatMatch } from "../services/api";
+import ResultCard from "../components/ResultCard";
+
+export default function AddJobPage() {
+  const [rawText, setRawText] = useState("");
+  const [postingUrl, setPostingUrl] = useState("");
+  const [status, setStatus] = useState("");
+  const [statusErr, setStatusErr] = useState(false);
+  const [result, setResult] = useState(null);
+  const [errorMsg, setErrorMsg] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  const [chatPrompt, setChatPrompt] = useState("");
+  const [chatReply, setChatReply] = useState("");
+  const [chatting, setChatting] = useState(false);
+
+  async function handleExtractAndSave() {
+    const text = rawText.trim();
+    if (!text) {
+      setStatus("Please paste a job description first.");
+      setStatusErr(true);
+      return;
+    }
+    setStatusErr(false);
+    setStatus("Extracting and saving with Gemini AI…");
+    setLoading(true);
+    setResult(null);
+    setErrorMsg(null);
+    setSaveSuccess(false);
+    try {
+      const data = await extractAndSaveJob(text, postingUrl);
+      setStatus("Extracted and saved successfully!");
+      setResult(data);
+      setSaveSuccess(true);
+    } catch (err) {
+      setStatus("Extraction/save failed.");
+      setStatusErr(true);
+      setErrorMsg(err.message || "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleChatMatch(e) {
+    e.preventDefault();
+    if (!chatPrompt.trim()) return;
+
+    setChatting(true);
+    setChatReply("");
+    try {
+      const data = await chatMatch(chatPrompt);
+      setChatReply(data.response || data.error);
+    } catch (err) {
+      setChatReply(err.message || "Failed to connect to AI assistant.");
+    } finally {
+      setChatting(false);
+    }
+  }
+
+  return (
+    <>
+      <p className="sub" style={{ marginBottom: "16px" }}>
+        Paste a raw job description below — it'll be extracted and saved into PostgreSQL and Qdrant in one step.
+      </p>
+
+      <div className="paste-panel" style={{ marginBottom: "16px" }}>
+        <div className="paste-panel-head">
+          <span>Job Posting Link (Optional)</span>
+        </div>
+        <div style={{ padding: "12px" }}>
+          <input
+            type="url"
+            value={postingUrl}
+            onChange={(e) => setPostingUrl(e.target.value)}
+            placeholder="https://example.com/job-posting"
+            style={{
+              width: "100%", padding: "10px", borderRadius: "6px",
+              border: "1px solid #CBD5E1", background: "#F8FAFC",
+              color: "#1E293B", fontSize: "14px", boxSizing: "border-box", outline: "none"
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="paste-panel">
+        <div className="paste-panel-head">
+          <span>Raw Job Text</span>
+          <span>{rawText.length} characters</span>
+        </div>
+        <textarea
+          value={rawText}
+          onChange={(e) => setRawText(e.target.value)}
+          placeholder="Paste job description here..."
+        />
+      </div>
+
+      <div className="actions">
+        <button className="extract" onClick={handleExtractAndSave} disabled={loading}>
+          {loading ? "Extracting & Saving..." : "Extract & Save"}
+        </button>
+        <span className={statusErr ? "status err" : "status"}>{status}</span>
+      </div>
+
+      <div className={result || errorMsg ? "result show" : "result"}>
+        {result && (
+          <>
+            <div className="result-header" style={{ marginBottom: "14px" }}>
+              <p className="result-label" style={{ margin: 0 }}>Saved Record</p>
+            </div>
+            {saveSuccess && (
+              <div style={{ background: "#F1F5F9", color: "#0F172A", padding: "10px 14px", borderRadius: "8px", marginBottom: "14px", fontSize: "14px", fontWeight: 500, border: "1px solid #CBD5E1" }}>
+                ✓ Successfully saved to PostgreSQL and indexed in Qdrant!
+              </div>
+            )}
+            <ResultCard result={result} />
+          </>
+        )}
+        {errorMsg && (
+          <div className="error-card">
+            <p className="error-label">Error</p>
+            <p>{errorMsg}</p>
+          </div>
+        )}
+      </div>
+
+      <div className="paste-panel" style={{ marginTop: "32px", padding: "16px", textAlign: "left" }}>
+        <h3 style={{ margin: "0 0 8px 0", color: "#1E293B" }}>AI Career Assistant (RAG Matchmaker)</h3>
+        <p style={{ fontSize: "13px", color: "#64748B", marginBottom: "12px" }}>
+          Describe your expertise or paste your tech stack below, and the assistant will scan your saved jobs to find your best match.
+        </p>
+        <form onSubmit={handleChatMatch}>
+          <textarea
+            value={chatPrompt}
+            onChange={(e) => setChatPrompt(e.target.value)}
+            placeholder="e.g., I have 3 years of experience in Android, Kotlin, and Jetpack Compose. Which saved job fits me best?"
+            style={{ height: "100px", marginBottom: "8px", width: "100%", padding: "12px", borderRadius: "6px", border: "1px solid #CBD5E1", boxSizing: "border-box" }}
+          />
+          <button type="submit" className="extract" disabled={chatting}>
+            {chatting ? "Analyzing saved jobs..." : "Ask AI Matchmaker"}
+          </button>
+        </form>
+        {chatReply && (
+          <div style={{ marginTop: "16px", background: "#F1F5F9", color: "#1E293B", padding: "16px", borderRadius: "8px", whiteSpace: "pre-wrap", fontSize: "14px", border: "1px solid #CBD5E1" }}>
+            {chatReply}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}-e 
+
+
+--- FILE: src/AskMyData.Web/src/pages/JobsList.jsx ---
+import { useState, useEffect, useCallback } from "react";
+import { getJobs, getKeywords, deleteJob } from "../services/api"; // Added deleteJob here
+import JobCard from "../components/JobCard";
+
+export default function JobsList() {
+  const [jobs, setJobs] = useState([]);
+  const [allKeywords, setAllKeywords] = useState([]);
+  const [search, setSearch] = useState("");
+  const [selectedKeyword, setSelectedKeyword] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const fetchJobs = useCallback(async (q, keyword) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getJobs(q, keyword);
+      setJobs(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Load filter dropdown options once
+  useEffect(() => {
+    getKeywords().then(setAllKeywords).catch(() => {});
+  }, []);
+
+  // Dynamic search: refetch as the user types, debounced
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      fetchJobs(search, selectedKeyword);
+    }, 300);
+    return () => clearTimeout(timeout);
+  }, [search, selectedKeyword, fetchJobs]);
+
+  // Handle the deletion and immediately remove the job from the local list
+  const handleDeleteJob = async (id) => {
+    if (!window.confirm("Delete this job application? This can't be undone.")) return;
+    
+    try {
+      await deleteJob(id);
+      // Filter out the deleted job so it instantly vanishes from the UI
+      setJobs((currentJobs) => currentJobs.filter((job) => job.id !== id));
+    } catch (err) {
+      alert(err.message || "Failed to delete job.");
+    }
+  };
+
+  return (
+    <div style={{ textAlign: "left" }}>
+      <div style={{ display: "flex", gap: "12px", marginBottom: "20px", flexWrap: "wrap" }}>
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by role, company, or description..."
+          style={{
+            flex: "1 1 260px", padding: "10px 14px", borderRadius: "8px",
+            border: "1px solid #CBD5E1", fontSize: "14px", outline: "none",
+            background: "#fff", color: "#1F2937"
+          }}
+        />
+        <select
+          value={selectedKeyword}
+          onChange={(e) => setSelectedKeyword(e.target.value)}
+          style={{
+            padding: "10px 14px", borderRadius: "8px", border: "1px solid #CBD5E1",
+            fontSize: "14px", background: "#fff", color: "#1F2937", minWidth: "180px"
+          }}
+        >
+          <option value="">All keywords</option>
+          {allKeywords.map((k) => (
+            <option key={k} value={k}>{k}</option>
+          ))}
+        </select>
+      </div>
+
+      {loading && <p style={{ color: "#64748B" }}>Loading jobs…</p>}
+      {error && <p style={{ color: "#DC2626" }}>{error}</p>}
+
+      {!loading && !error && jobs.length === 0 && (
+        <p style={{ color: "#9CA3AF", fontStyle: "italic" }}>No jobs found. Try a different search or filter.</p>
+      )}
+
+      <div style={{ display: "grid", gap: "12px" }}>
+        {jobs.map((job) => (
+          <div key={job.id} style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+            
+            {/* The Job Card takes up the remaining flexible space */}
+            <div style={{ flex: 1 }}>
+              <JobCard job={job} />
+            </div>
+            
+            {/* The Delete Button beside the Job Card */}
+            <button
+              onClick={() => handleDeleteJob(job.id)}
+              style={{
+                background: "#FEF2F2", 
+                color: "#DC2626", 
+                border: "1px solid #FCA5A5",
+                borderRadius: "8px", 
+                padding: "10px 16px", 
+                fontWeight: 600, 
+                fontSize: "14px",
+                cursor: "pointer", 
+                height: "fit-content",
+                whiteSpace: "nowrap"
+              }}
+            >
+              Delete
+            </button>
+            
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}-e 
+
+
+--- FILE: src/AskMyData.Web/src/pages/JobDetail.jsx ---
+import { useState, useEffect } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { getJobById, deleteJob } from "../services/api";
+
+export default function JobDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  
+  // All state hooks must be inside the component
+  const [job, setJob] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Handler must be inside so it can access 'job' and 'navigate'
+  async function handleDelete() {
+    if (!window.confirm("Delete this job application? This can't be undone.")) return;
+    setDeleting(true);
+    try {
+      await deleteJob(job.id);
+      navigate("/"); // Redirects back to the jobs list after deleting
+    } catch (err) {
+      alert(err.message || "Failed to delete job.");
+      setDeleting(false);
+    }
+  }
+
+  useEffect(() => {
+    getJobById(id)
+      .then(setJob)
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) return <p style={{ color: "#64748B" }}>Loading…</p>;
+  if (error) return <p style={{ color: "#DC2626" }}>{error}</p>;
+  if (!job) return null;
+
+  return (
+    <div style={{ textAlign: "left" }}>
+      <button
+        onClick={() => navigate(-1)}
+        style={{ 
+          background: "none", border: "none", color: "#2563EB", 
+          cursor: "pointer", fontSize: "14px", marginBottom: "16px", padding: 0 
+        }}
+      >
+        ← Back to jobs
+      </button>
+
+      <div style={{ background: "#fff", border: "1px solid #E5E7EB", borderRadius: "12px", padding: "28px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", marginBottom: "16px" }}>
+          <div>
+            <h2 style={{ margin: "0 0 4px 0", color: "#0F172A" }}>{job.roleTitle}</h2>
+            <p style={{ margin: 0, fontSize: "15px", color: "#64748B" }}>{job.company}</p>
+          </div>
+          <button
+            onClick={() => job.postingUrl && window.open(job.postingUrl, "_blank", "noopener,noreferrer")}
+            disabled={!job.postingUrl}
+            style={{
+              background: job.postingUrl ? "#0F172A" : "#E5E7EB",
+              color: job.postingUrl ? "#fff" : "#9CA3AF",
+              border: "none", borderRadius: "8px", padding: "10px 20px",
+              fontWeight: 600, fontSize: "14px", cursor: job.postingUrl ? "pointer" : "not-allowed",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Apply Now
+          </button>
+          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            style={{
+              background: "#fff", color: "#DC2626", border: "1px solid #FCA5A5",
+              borderRadius: "8px", padding: "10px 20px", fontWeight: 600, fontSize: "14px",
+              cursor: deleting ? "not-allowed" : "pointer", whiteSpace: "nowrap",
+            }}
+          >
+            {deleting ? "Deleting..." : "Delete"}
+          </button>
+        </div>
+
+        {job.salaryRange && (
+          <p style={{ fontSize: "14px", color: "#059669", fontWeight: 600, marginBottom: "16px" }}>{job.salaryRange}</p>
+        )}
+
+        {job.keywords?.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "20px" }}>
+            {job.keywords.map((k) => (
+              <span key={k.id} style={{
+                background: "#F3F4F6", color: "#374151", fontSize: "12px",
+                padding: "4px 10px", borderRadius: "6px", fontWeight: 500, border: "1px solid #E5E7EB"
+              }}>{k.name}</span>
+            ))}
+          </div>
+        )}
+
+        <p style={{ fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.05em", color: "#6B7280", marginBottom: "8px", fontWeight: 600 }}>Description</p>
+        <p style={{ whiteSpace: "pre-wrap", fontSize: "14px", color: "#1F2937", lineHeight: "1.6" }}>{job.description}</p>
+      </div>
+    </div>
+  );
+}-e 
+
+
+--- FILE: src/AskMyData.Web/src/App.css ---
+body {
+  background-color: #F8FAFC;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  color: #0F172A;
+  margin: 0;
+  padding: 0;
+}
+
+.wrap {
+  max-width: 720px;
+  margin: 40px auto;
+  padding: 0 20px;
+  text-align: center;
+}
+
+header h1 {
+  font-size: 28px;
+  margin: 8px 0;
+  color: #1E293B;
+}
+
+.eyebrow {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #64748B;
+  font-weight: 600;
+  margin-bottom: 0;
+}
+
+.sub {
+  color: #64748B;
+  font-size: 15px;
+  margin-bottom: 24px;
+}
+
+.paste-panel {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+  margin-bottom: 16px;
+}
+
+.paste-panel-head {
+  display: flex;
+  justify-content: space-between;
+  background: #F1F5F9;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: #64748B;
+  font-weight: 600;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+textarea {
+  width: 100%;
+  height: 160px;
+  border: none;
+  padding: 16px;
+  font-size: 14px;
+  font-family: inherit;
+  box-sizing: border-box;
+  resize: vertical;
+  outline: none;
+  background: transparent;
+  color: #1E293B;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+button.extract {
+  background: #0F172A;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+button.extract:hover {
+  background: #1E293B;
+}
+
+button.extract:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.status {
+  font-size: 14px;
+  color: #64748B;
+}
+
+.status.err {
+  color: #EF4444;
+}
+
+.result {
+  display: none;
+}
+
+.result.show {
+  display: block;
+}
+
+.error-card {
+  background: #FEF2F2;
+  border: 1px solid #FCA5A5;
+  border-radius: 8px;
+  padding: 16px;
+  text-align: left;
+  color: #991B1B;
+}
+
+.error-label {
+  font-weight: 700;
+  margin: 0 0 4px 0;
+}-e 
+
+
+--- FILE: src/AskMyData.Api/Program.cs ---
+using AskMyData.Api.Data;
+using AskMyData.Api.Infrastructure;
+using AskMyData.Api.Services;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+builder.Services.AddHttpClient<ILlmClient, GeminiLlmClient>();
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
+
+// Register the missing services for DB & Vector store
+builder.Services.AddScoped<JobApplicationService>();
+builder.Services.AddScoped<IVectorStore, QdrantVectorStore>();
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowFrontend", policy =>
+        policy.AllowAnyOrigin()
+              .AllowAnyHeader()
+              .AllowAnyMethod());
+});
+
+var app = builder.Build();
+app.UseCors("AllowFrontend");
+// Configure the HTTP request pipeline.
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseHttpsRedirection();
+app.MapControllers();
+
+app.Run();-e 
+
+
+--- FILE: src/AskMyData.Api/Infrastructure/ILlmClient.cs ---
+using AskMyData.Api.DTOs;
+
+namespace AskMyData.Api.Infrastructure;
+
+public interface ILlmClient
+{
+    Task<ExtractedJobApplicationDto> ExtractJobApplicationAsync(string rawText);
+
+    // isQuery=true uses RETRIEVAL_QUERY (for user prompts), false uses RETRIEVAL_DOCUMENT (for saved jobs)
+    Task<float[]> GetEmbeddingAsync(string text, bool isQuery = false);
+
+    // For free-form chat tasks (spelling cleanup, final RAG answer) — no forced JSON schema
+    Task<string> CompleteAsync(string systemPrompt, string userPrompt);
+}
+-e 
+
+
+--- FILE: src/AskMyData.Api/Infrastructure/QdrantVectorStore.cs ---
+using Qdrant.Client;
+using Qdrant.Client.Grpc;
+
+namespace AskMyData.Api.Infrastructure;
+
+public class QdrantVectorStore : IVectorStore
+{
+    private readonly QdrantClient _client;
+    private const string CollectionName = "jobapplications";
+    private const int VectorSize = 1536; // must match GeminiLlmClient.EmbeddingDimensions
+
+    public QdrantVectorStore(IConfiguration configuration)
+    {
+        // Use port 6344 for gRPC communication with the Docker container
+        _client = new QdrantClient("localhost", 6344);
+    }
+
+    public async Task UpsertAsync(Guid id, float[] vector, Dictionary<string, object> payload)
+    {
+        await EnsureCollectionAsync();
+
+        var qdrantPayload = new Dictionary<string, Value>();
+        foreach (var kvp in payload)
+        {
+            if (kvp.Value is string s)
+            {
+                qdrantPayload[kvp.Key] = s;
+            }
+        }
+
+        await _client.UpsertAsync(
+            collectionName: CollectionName,
+            points: new List<PointStruct>
+            {
+                new PointStruct
+                {
+                    Id = id,
+                    Vectors = vector,
+                    Payload = { qdrantPayload }
+                }
+            }
+        );
+    }
+
+    public async Task<IReadOnlyList<Guid>> SearchAsync(float[] queryVector, int limit)
+    {
+        await EnsureCollectionAsync();
+
+        var searchResults = await _client.QueryAsync(
+            collectionName: CollectionName,
+            query: queryVector,
+            limit: (ulong)limit
+        );
+
+        var matchedIds = new List<Guid>();
+        foreach (var hit in searchResults)
+        {
+            // hit.Id is a protobuf oneof — .ToString() gives a debug-formatted string, not a bare UUID.
+            // Read .Uuid directly (falls back to .ToString() if this point ever used a numeric ID instead).
+            var idValue = !string.IsNullOrEmpty(hit.Id.Uuid) ? hit.Id.Uuid : hit.Id.ToString();
+            if (Guid.TryParse(idValue, out var parsedGuid))
+            {
+                matchedIds.Add(parsedGuid);
+            }
+        }
+
+        return matchedIds;
+    }
+
+    public async Task DeleteAsync(Guid id)
+    {
+        await _client.DeleteAsync(
+            collectionName: CollectionName,
+            ids: new[] { (PointId)id }
+        );
+    }
+
+    private async Task EnsureCollectionAsync()
+    {
+        var collections = await _client.ListCollectionsAsync();
+        if (!collections.Contains(CollectionName))
+        {
+            await _client.CreateCollectionAsync(
+                collectionName: CollectionName,
+                vectorsConfig: new VectorParams
+                {
+                    Size = VectorSize,
+                    Distance = Distance.Cosine
+                }
+            );
+        }
+    }
+}
+-e 
+
+
+--- FILE: src/AskMyData.Api/Infrastructure/GeminiLlmClient.cs ---
+using System.Net.Http.Json;
+using System.Text.Json;
+using AskMyData.Api.DTOs;
+using AskMyData.Api.Exceptions;
+
+namespace AskMyData.Api.Infrastructure;
+
+public class GeminiLlmClient : ILlmClient
+{
+    private readonly HttpClient _http;
+    private readonly string _apiKey;
+    private readonly string _generateModel;
+    private const string EmbeddingModel = "gemini-embedding-001";
+    private const int EmbeddingDimensions = 1536; // must match QdrantVectorStore.VectorSize
+
+    public GeminiLlmClient(HttpClient http, IConfiguration config)
+    {
+        _http = http;
+        _apiKey = config["LlmApi:Key"] ?? throw new InvalidOperationException("LlmApi:Key is not configured");
+        _generateModel = config["LlmApi:GenerateModel"] ?? throw new InvalidOperationException("LlmApi:GenerateModel is not configured");
+    }
+
+    public async Task<ExtractedJobApplicationDto> ExtractJobApplicationAsync(string rawText)
+    {
+        const string systemPrompt = """
+            You extract job posting details from raw, messy web page text.
+            The input may contain navigation menus, footers, cookie notices, and other page clutter — ignore all of that entirely.
+            Return ONLY a JSON object with exactly these fields:
+            {
+              "company": string or null,
+              "roleTitle": string or null,
+              "salaryRange": string or null,
+              "description": string or null,
+              "postingUrl": string or null,
+              "keywords": array of short strings (skills, requirements, technologies mentioned)
+            }
+            If a field is not mentioned anywhere in the actual posting, use null (or an empty array for keywords). Never invent information that is not present in the text.
+            """;
+
+        var request = new
+        {
+            systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
+            contents = new[] { new { parts = new[] { new { text = rawText } } } },
+            generationConfig = new { responseMimeType = "application/json", temperature = 0 }
+        };
+
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{_generateModel}:generateContent?key={_apiKey}";
+        var raw = await PostAsync(url, request);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var content = doc.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString();
+
+            var extracted = JsonSerializer.Deserialize<ExtractedJobApplicationDto>(
+                content!, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+            if (extracted is null || string.IsNullOrWhiteSpace(extracted.RoleTitle))
+                throw new LlmExtractionException("LLM output was missing a required field (roleTitle).");
+
+            return extracted;
+        }
+        catch (JsonException ex)
+        {
+            throw new LlmExtractionException("LLM did not return valid JSON.", ex);
+        }
+    }
+
+    public async Task<string> CompleteAsync(string systemPrompt, string userPrompt)
+    {
+        var request = new
+        {
+            systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
+            contents = new[] { new { parts = new[] { new { text = userPrompt } } } },
+            generationConfig = new { temperature = 0.3 }
+        };
+
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{_generateModel}:generateContent?key={_apiKey}";
+        var raw = await PostAsync(url, request);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            return doc.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString() ?? string.Empty;
+        }
+        catch (JsonException ex)
+        {
+            throw new LlmExtractionException("LLM did not return a valid text response.", ex);
+        }
+    }
+
+    public async Task<float[]> GetEmbeddingAsync(string text, bool isQuery = false)
+    {
+        var request = new
+        {
+            content = new { parts = new[] { new { text } } },
+            taskType = isQuery ? "RETRIEVAL_QUERY" : "RETRIEVAL_DOCUMENT",
+            outputDimensionality = EmbeddingDimensions
+        };
+
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{EmbeddingModel}:embedContent?key={_apiKey}";
+        var raw = await PostAsync(url, request);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            return doc.RootElement
+                .GetProperty("embedding")
+                .GetProperty("values")
+                .EnumerateArray()
+                .Select(v => v.GetSingle())
+                .ToArray();
+        }
+        catch (JsonException ex)
+        {
+            throw new LlmExtractionException("LLM did not return a valid embedding.", ex);
+        }
+    }
+
+    private async Task<string> PostAsync(string url, object body)
+    {
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http.PostAsJsonAsync(url, body);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new LlmExtractionException("Could not reach the LLM provider.", ex);
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync();
+            throw new LlmExtractionException($"LLM provider returned {(int)response.StatusCode}: {errorBody}");
+        }
+
+        return await response.Content.ReadAsStringAsync();
+    }
+}
+-e 
+
+
+--- FILE: src/AskMyData.Api/Infrastructure/IVectorStore.cs ---
+namespace AskMyData.Api.Infrastructure;
+
+public interface IVectorStore
+{
+    Task UpsertAsync(Guid id, float[] vector, Dictionary<string, object> payload);
+    Task DeleteAsync(Guid id);
+
+    // Returns matching JobApplication IDs, best match first (Qdrant already ranks by similarity)
+    Task<IReadOnlyList<Guid>> SearchAsync(float[] queryVector, int limit);
+}
+-e 
+
+
+--- FILE: src/AskMyData.Api/Data/AppDbContext.cs ---
+using Microsoft.EntityFrameworkCore;
+using AskMyData.Api.Models;
+
+namespace AskMyData.Api.Data;
+
+public class AppDbContext : DbContext
+{
+    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+    public DbSet<JobApplication> JobApplications => Set<JobApplication>();
+    public DbSet<ApplicationStatus> ApplicationStatuses => Set<ApplicationStatus>();
+    public DbSet<Keyword> Keywords => Set<Keyword>();
+    // public DbSet<Resume> Resumes => Set<Resume>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<JobApplication>()
+            .HasMany(j => j.Keywords)
+            .WithMany(k => k.JobApplications);
+
+        modelBuilder.Entity<ApplicationStatus>().HasData(
+            new ApplicationStatus { Id = 1, Name = "Applied" },
+            new ApplicationStatus { Id = 2, Name = "Interviewing" },
+            new ApplicationStatus { Id = 3, Name = "Offer" },
+            new ApplicationStatus { Id = 4, Name = "Rejected" },
+            new ApplicationStatus { Id = 5, Name = "Withdrawn" }
+        );
+    }
+}-e 
+
+
+--- FILE: src/AskMyData.Api/obj/Debug/net8.0/AskMyData.Api.MvcApplicationPartsAssemblyInfo.cs ---
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     This code was generated by a tool.
+//
+//     Changes to this file may cause incorrect behavior and will be lost if
+//     the code is regenerated.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: Microsoft.AspNetCore.Mvc.ApplicationParts.ApplicationPartAttribute("Microsoft.AspNetCore.OpenApi")]
+[assembly: Microsoft.AspNetCore.Mvc.ApplicationParts.ApplicationPartAttribute("Swashbuckle.AspNetCore.SwaggerGen")]
+
+// Generated by the MSBuild WriteCodeFragment class.
+
+-e 
+
+
+--- FILE: src/AskMyData.Api/obj/Debug/net8.0/.NETCoreApp,Version=v8.0.AssemblyAttributes.cs ---
+// <autogenerated />
+using System;
+using System.Reflection;
+[assembly: global::System.Runtime.Versioning.TargetFrameworkAttribute(".NETCoreApp,Version=v8.0", FrameworkDisplayName = ".NET 8.0")]
+-e 
+
+
+--- FILE: src/AskMyData.Api/obj/Debug/net8.0/AskMyData.Api.GlobalUsings.g.cs ---
+// <auto-generated/>
+global using global::Microsoft.AspNetCore.Builder;
+global using global::Microsoft.AspNetCore.Hosting;
+global using global::Microsoft.AspNetCore.Http;
+global using global::Microsoft.AspNetCore.Routing;
+global using global::Microsoft.Extensions.Configuration;
+global using global::Microsoft.Extensions.DependencyInjection;
+global using global::Microsoft.Extensions.Hosting;
+global using global::Microsoft.Extensions.Logging;
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.IO;
+global using global::System.Linq;
+global using global::System.Net.Http;
+global using global::System.Net.Http.Json;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+-e 
+
+
+--- FILE: src/AskMyData.Api/obj/Debug/net8.0/AskMyData.Api.AssemblyInfo.cs ---
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     This code was generated by a tool.
+//
+//     Changes to this file may cause incorrect behavior and will be lost if
+//     the code is regenerated.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: Microsoft.Extensions.Configuration.UserSecrets.UserSecretsIdAttribute("830ae115-7dd3-42a4-90cb-ad88e57ad041")]
+[assembly: System.Reflection.AssemblyCompanyAttribute("AskMyData.Api")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+8fe91132621b48e50aaa8249ed6ca70fc9508556")]
+[assembly: System.Reflection.AssemblyProductAttribute("AskMyData.Api")]
+[assembly: System.Reflection.AssemblyTitleAttribute("AskMyData.Api")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+
+// Generated by the MSBuild WriteCodeFragment class.
+
+-e 
+
+
+--- FILE: src/AskMyData.Api/Services/JobApplicationService.cs ---
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using AskMyData.Api.Data;
+using AskMyData.Api.DTOs;
+using AskMyData.Api.Infrastructure;
+using AskMyData.Api.Models;
+using AskMyData.Api.Exceptions;
+
+namespace AskMyData.Api.Services;
+
+public class JobApplicationService
+{
+    private readonly AppDbContext _context;
+    private readonly IVectorStore _vectorStore;
+    private readonly ILlmClient _llmClient;
+
+    public JobApplicationService(AppDbContext context, IVectorStore vectorStore, ILlmClient llmClient)
+    {
+        _context = context;
+        _vectorStore = vectorStore;
+        _llmClient = llmClient;
+    }
+
+    public async Task<IEnumerable<JobApplication>> SearchAsync(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return Enumerable.Empty<JobApplication>();
+
+        var q = query.Trim();
+        return await _context.JobApplications
+            .Where(j => (j.RoleTitle != null && EF.Functions.ILike(j.RoleTitle, $"%{q}%")) ||
+                        (j.Company != null && EF.Functions.ILike(j.Company, $"%{q}%")) ||
+                        (j.Description != null && EF.Functions.ILike(j.Description, $"%{q}%")))
+            .ToListAsync();
+    }
+
+    public async Task<AskResponseDto> MatchJobsWithExpertiseAsync(string userExpertisePrompt)
+    {
+        if (string.IsNullOrWhiteSpace(userExpertisePrompt))
+        {
+            return new AskResponseDto
+            {
+                Answer = "Please provide your background or question so I can help match you with saved jobs.",
+                Sources = new List<string>()
+            };
+        }
+
+        var wordCount = userExpertisePrompt
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Length;
+
+        string correctedQuery;
+        if (wordCount < 10)
+        {
+            correctedQuery = userExpertisePrompt.Trim();
+        }
+        else
+        {
+            try
+            {
+                const string cleanupSystemPrompt = """
+                    You are a text cleaner and spelling corrector for a career/job search assistant.
+                    Clean up typos and rewrite the user's text into a clear, concise professional statement or search query.
+                    Return ONLY the corrected text, with no extra conversational filler.
+                    """;
+
+                correctedQuery = await _llmClient.CompleteAsync(cleanupSystemPrompt, userExpertisePrompt);
+                if (string.IsNullOrWhiteSpace(correctedQuery))
+                {
+                    correctedQuery = userExpertisePrompt.Trim();
+                }
+            }
+            catch (LlmExtractionException ex) when (ex.Message.Contains("429"))
+            {
+                correctedQuery = userExpertisePrompt.Trim();
+            }
+        }
+
+        var queryVector = await _llmClient.GetEmbeddingAsync(correctedQuery, isQuery: true);
+        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 4);
+
+        var relevantJobs = await _context.JobApplications
+            .Where(j => matchedJobIds.Contains(j.Id))
+            .ToListAsync();
+
+        if (!relevantJobs.Any())
+        {
+            return new AskResponseDto
+            {
+                Answer = $"I interpreted your query as: \"{correctedQuery}\", but I couldn't find any matching jobs in your saved records.",
+                Sources = new List<string>()
+            };
+        }
+
+        var sources = new List<string>();
+        var jobSummaries = string.Join("\n---\n", relevantJobs.Select(j =>
+        {
+            sources.Add($"{j.RoleTitle} at {j.Company}");
+            return $"Company: {j.Company}\nRole: {j.RoleTitle}\nDescription: {j.Description}\nSalary: {j.SalaryRange ?? "N/A"}\nURL: {j.PostingUrl ?? "N/A"}";
+        }));
+
+        string analysis;
+        try
+        {
+            const string matchSystemPrompt = """
+    You are an expert AI career matchmaker. Analyze the provided saved job postings against the
+    user's background/request.
+
+    If one or more postings genuinely match what the user is looking for, recommend the best options,
+    explain briefly why they fit, and highlight key requirements or links.
+
+    If NONE of the postings are a reasonable match (e.g. the user wants a completely different field,
+    role type, or industry than anything saved), do NOT list or explain each unrelated job individually.
+    Instead, respond with ONLY a short message like: "No saved jobs matching your request were found.
+    You may want to search again once you've saved postings in this area." Do not pad this with a
+    breakdown of why each saved job doesn't fit.
+    """;
+
+            var matchUserPrompt = $"""
+                User's background/query: "{correctedQuery}"
+
+                Relevant saved job postings retrieved from the vector database:
+                {jobSummaries}
+                """;
+
+            analysis = await _llmClient.CompleteAsync(matchSystemPrompt, matchUserPrompt);
+            if (string.IsNullOrWhiteSpace(analysis))
+            {
+                analysis = "Recommended based on your profile skills and job criteria.";
+            }
+        }
+        catch (LlmExtractionException ex) when (ex.Message.Contains("429"))
+        {
+            analysis = "Rate limit reached, so here are your top matches by similarity (no written analysis this time):\n" +
+                string.Join("\n", relevantJobs.Select(j => $"- {j.RoleTitle} at {j.Company}"));
+        }
+
+        return new AskResponseDto
+        {
+            Answer = $"Interpreted Query: \"{correctedQuery}\"\n\nMatch Analysis:\n{analysis}",
+            Sources = sources.Distinct().ToList()
+        };
+    }
+    public async Task<IEnumerable<JobApplication>> GetJobsAsync(string? search, string? keyword)
+    {
+        var query = _context.JobApplications
+            .Include(j => j.Keywords)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim();
+            query = query.Where(j =>
+                (j.RoleTitle != null && EF.Functions.ILike(j.RoleTitle, $"%{s}%")) ||
+                (j.Company != null && EF.Functions.ILike(j.Company, $"%{s}%")) ||
+                (j.Description != null && EF.Functions.ILike(j.Description, $"%{s}%")));
+        }
+
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            query = query.Where(j => j.Keywords.Any(k => k.Name == keyword));
+        }
+
+        return await query.OrderByDescending(j => j.CreatedAt).ToListAsync();
+    }
+    public async Task<bool> DeleteJobAsync(Guid id)
+    {
+        var job = await _context.JobApplications
+            .Include(j => j.Keywords)
+            .FirstOrDefaultAsync(j => j.Id == id);
+
+        if (job == null)
+            return false;
+
+        // Clear the many-to-many keyword links first (doesn't delete the Keyword rows
+        // themselves, since other jobs may still reference them)
+        job.Keywords.Clear();
+        _context.JobApplications.Remove(job);
+        await _context.SaveChangesAsync();
+
+        // Remove the corresponding vector from Qdrant so search results stay in sync
+        await _vectorStore.DeleteAsync(id);
+
+        return true;
+    }
+    public async Task<IEnumerable<JobApplication>> MatchResumeByEmbeddingAsync(string resumeText)
+    {
+        if (string.IsNullOrWhiteSpace(resumeText))
+            return Enumerable.Empty<JobApplication>();
+
+        // 1. Generate an embedding vector directly from the user's resume text
+        var queryVector = await _llmClient.GetEmbeddingAsync(resumeText, isQuery: true);
+
+        // 2. Search Qdrant for the most similar job embeddings (ranked by similarity)
+        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 5);
+
+        // 3. Fetch and return the matching jobs from your PostgreSQL database
+        return await _context.JobApplications
+            .Include(j => j.Keywords)
+            .Where(j => matchedJobIds.Contains(j.Id))
+            .ToListAsync();
+    }
+    public async Task<IEnumerable<JobApplication>> MatchResumeKeywordsAsync(string keywords)
+    {
+        // 1. Convert the extracted keywords into a single vector array
+        var queryVector = await _llmClient.GetEmbeddingAsync(keywords, isQuery: true);
+
+        // 2. Search the Qdrant DB for the top 5 matches
+        var matchedJobIds = await _vectorStore.SearchAsync(queryVector, limit: 5);
+
+        // 3. Return the exact same job records from PostgreSQL, including their Keywords
+        return await _context.JobApplications
+            .Include(j => j.Keywords)
+            .Where(j => matchedJobIds.Contains(j.Id))
+            .ToListAsync();
+    }
+    public async Task<IEnumerable<string>> GetAllKeywordNamesAsync()
+    {
+        return await _context.Keywords
+            .OrderBy(k => k.Name)
+            .Select(k => k.Name)
+            .ToListAsync();
+    }
+    public async Task<JobApplication> ExtractAndSaveAsync(ExtractRequestDto request)
+    {
+        var dto = await _llmClient.ExtractJobApplicationAsync(request.RawText);
+
+        if (string.IsNullOrWhiteSpace(dto.PostingUrl) && !string.IsNullOrWhiteSpace(request.PostingUrl))
+        {
+            dto.PostingUrl = request.PostingUrl;
+        }
+
+        return await CreateAndIndexAsync(dto);
+    }
+
+    public async Task<JobApplication> CreateAndIndexAsync(ExtractedJobApplicationDto dto)
+    {
+        var uniqueString = $"{dto.Company?.Trim().ToLower()}_{dto.RoleTitle?.Trim().ToLower()}";
+        var id = GenerateDeterministicGuid(uniqueString);
+
+        // Include Keywords so EF's change tracker knows the current collection state —
+        // required for updating the many-to-many join table correctly on re-save.
+        var existingApp = await _context.JobApplications
+            .Include(j => j.Keywords)
+            .FirstOrDefaultAsync(j => j.Id == id);
+
+        JobApplication application;
+        if (existingApp != null)
+        {
+            existingApp.Company = dto.Company ?? "Unknown Company";
+            existingApp.RoleTitle = dto.RoleTitle ?? "Unknown Role";
+            existingApp.SalaryRange = dto.SalaryRange;
+            existingApp.PostingUrl = !string.IsNullOrWhiteSpace(dto.PostingUrl) ? dto.PostingUrl : existingApp.PostingUrl;
+            existingApp.Description = dto.Description;
+            application = existingApp;
+        }
+        else
+        {
+            application = new JobApplication
+            {
+                Id = id,
+                Company = dto.Company ?? "Unknown Company",
+                RoleTitle = dto.RoleTitle ?? "Unknown Role",
+                SalaryRange = dto.SalaryRange,
+                PostingUrl = dto.PostingUrl,
+                Description = dto.Description,
+                AppliedOn = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow,
+                StatusId = 1
+            };
+            _context.JobApplications.Add(application);
+        }
+
+        // Map extracted keyword strings to Keyword entities, reusing existing rows
+        // (case-insensitive match) instead of creating duplicates every save.
+        application.Keywords.Clear();
+        if (dto.Keywords is { Count: > 0 })
+        {
+            var cleanNames = dto.Keywords
+                .Where(k => !string.IsNullOrWhiteSpace(k))
+                .Select(k => k.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var existingKeywords = await _context.Keywords
+                .Where(k => cleanNames.Contains(k.Name))
+                .ToListAsync();
+
+            foreach (var name in cleanNames)
+            {
+                var match = existingKeywords.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (match != null)
+                {
+                    application.Keywords.Add(match);
+                }
+                else
+                {
+                    var newKeyword = new Keyword { Name = name };
+                    _context.Keywords.Add(newKeyword);
+                    application.Keywords.Add(newKeyword);
+                }
+            }
+        }
+
+        await _context.SaveChangesAsync();
+
+        // Embed the real posting content, including extracted keywords — this gives
+        // Qdrant similarity search more signal than the free-text description alone.
+        var keywordsText = application.Keywords.Any()
+            ? string.Join(", ", application.Keywords.Select(k => k.Name))
+            : string.Empty;
+        var embeddingText = $"{application.RoleTitle} at {application.Company}\n{application.Description}\nKeywords: {keywordsText}";
+        var vector = await _llmClient.GetEmbeddingAsync(embeddingText, isQuery: false);
+
+        var payload = new Dictionary<string, object>
+        {
+            { "company", application.Company },
+            { "roleTitle", application.RoleTitle },
+            { "postingUrl", application.PostingUrl ?? string.Empty }
+        };
+
+        await _vectorStore.UpsertAsync(application.Id, vector, payload);
+
+        return application;
+    }
+
+    private static Guid GenerateDeterministicGuid(string input)
+    {
+        using var provider = MD5.Create();
+        byte[] inputBytes = Encoding.UTF8.GetBytes(input);
+        byte[] hashBytes = provider.ComputeHash(inputBytes);
+        return new Guid(hashBytes);
+    }
+}-e 
+
+
+--- FILE: src/AskMyData.Api/Models/Resume.cs ---
+-e 
+
+
+--- FILE: src/AskMyData.Api/Models/ApplicationStatus.cs ---
+namespace AskMyData.Api.Models;
+
+public class ApplicationStatus
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+
+    public ICollection<JobApplication> JobApplications { get; set; } = new List<JobApplication>();
+}-e 
+
+
+--- FILE: src/AskMyData.Api/Models/Keyword.cs ---
+using System.Text.Json.Serialization;
+
+namespace AskMyData.Api.Models;
+
+public class Keyword
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+
+    [JsonIgnore] // prevents circular JobApplication <-> Keyword serialization
+    public ICollection<JobApplication> JobApplications { get; set; } = new List<JobApplication>();
+}-e 
+
+
+--- FILE: src/AskMyData.Api/Models/JobApplication.cs ---
+namespace AskMyData.Api.Models;
+
+public class JobApplication
+{
+    public Guid Id { get; set; }
+    public string Company { get; set; } = string.Empty;
+    public string RoleTitle { get; set; } = string.Empty;
+    public int StatusId { get; set; }
+    public ApplicationStatus Status { get; set; } = null!;
+    public DateTime AppliedOn { get; set; }
+    public string? SalaryRange { get; set; }
+    public string Notes { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public string? PostingUrl { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public ICollection<Keyword> Keywords { get; set; } = new List<Keyword>();
+}
+-e 
+
+
+--- FILE: src/AskMyData.Api/Exceptions/LlmExtractionException.cs ---
+namespace AskMyData.Api.Exceptions;
+
+public class LlmExtractionException : Exception
+{
+    public LlmExtractionException(string message, Exception? inner = null) : base(message, inner) { }
+}-e 
+
+
+--- FILE: src/AskMyData.Api/Controllers/JobApplicationsController.cs ---
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using AskMyData.Api.DTOs;
+using AskMyData.Api.Infrastructure;
+using AskMyData.Api.Exceptions;
+using AskMyData.Api.Services;
+using AskMyData.Api.Data;
+using UglyToad.PdfPig;
+namespace AskMyData.Api.Controllers;
+
+[ApiController]
+[Route("api/jobapplications")]
+public class JobApplicationsController : ControllerBase
+{
+    private readonly ILlmClient _llmClient;
+
+    public JobApplicationsController(ILlmClient llmClient) => _llmClient = llmClient;
+
+    // GET /api/jobapplications?q=react&keyword=AWS
+    [HttpGet]
+    public async Task<IActionResult> GetAll([FromQuery] string? q, [FromQuery] string? keyword, [FromServices] JobApplicationService service)
+    {
+        var jobs = await service.GetJobsAsync(q, keyword);
+        return Ok(jobs);
+    }
+
+    // GET /api/jobapplications/keywords — for populating the filter dropdown
+    [HttpGet("keywords")]
+    public async Task<IActionResult> GetKeywords([FromServices] JobApplicationService service)
+    {
+        var keywords = await service.GetAllKeywordNamesAsync();
+        return Ok(keywords);
+    }
+
+    [HttpGet("search")]
+    public async Task<IActionResult> Search([FromQuery] string q, [FromServices] JobApplicationService service)
+    {
+        if (string.IsNullOrWhiteSpace(q))
+            return BadRequest(new { error = "Search query cannot be empty." });
+
+        var results = await service.SearchAsync(q);
+        return Ok(results);
+    }
+
+    [HttpPost("chat-match")]
+    public async Task<IActionResult> ChatMatch([FromBody] ChatRequestDto request, [FromServices] JobApplicationService service)
+    {
+        if (string.IsNullOrWhiteSpace(request.Prompt))
+            return BadRequest(new { error = "Prompt cannot be empty." });
+
+        try
+        {
+            var matchResponse = await service.MatchJobsWithExpertiseAsync(request.Prompt);
+            return Ok(new { response = matchResponse.Answer, sources = matchResponse.Sources });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    // STRICT CAPSTONE REQUIREMENT: POST /ask for vector similarity + grounded answers with sources
+    [HttpPost("/ask")]
+    public async Task<IActionResult> Ask([FromBody] ChatRequestDto request, [FromServices] JobApplicationService service)
+    {
+        if (string.IsNullOrWhiteSpace(request.Prompt))
+            return BadRequest(new { error = "Question or prompt cannot be empty." });
+
+        try
+        {
+            var result = await service.MatchJobsWithExpertiseAsync(request.Prompt);
+            return Ok(result);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpPost("extract-preview")]
+    public async Task<IActionResult> ExtractPreview([FromBody] ExtractRequestDto request)
+    {
+        try
+        {
+            var result = await _llmClient.ExtractJobApplicationAsync(request.RawText);
+
+            if (string.IsNullOrWhiteSpace(result.PostingUrl) && !string.IsNullOrWhiteSpace(request.PostingUrl))
+            {
+                result.PostingUrl = request.PostingUrl;
+            }
+
+            return Ok(result);
+        }
+        catch (LlmExtractionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpPost("extract-preview-raw")]
+    [Consumes("text/plain")]
+    public async Task<IActionResult> ExtractPreviewRaw([FromBody] string rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+            return BadRequest(new { error = "Request body was empty." });
+
+        try
+        {
+            var result = await _llmClient.ExtractJobApplicationAsync(rawText);
+            return Ok(result);
+        }
+        catch (LlmExtractionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create([FromBody] ExtractRequestDto request, [FromServices] JobApplicationService service)
+    {
+        try
+        {
+            var savedRecord = await service.ExtractAndSaveAsync(request);
+            return StatusCode(201, savedRecord);
+        }
+        catch (LlmExtractionException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetById(Guid id, [FromServices] AppDbContext context)
+    {
+        // Include Keywords — previously missing, so the detail page had no keywords to show
+        var job = await context.JobApplications
+            .Include(j => j.Keywords)
+            .FirstOrDefaultAsync(j => j.Id == id);
+
+        if (job == null)
+            return NotFound(new { error = "Job application not found." });
+
+        return Ok(job);
+    }
+    [HttpPost("match-resume")]
+public async Task<IActionResult> MatchResume(IFormFile file, [FromServices] JobApplicationService service)
+{
+    if (file == null || file.Length == 0 || !file.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+    {
+        return BadRequest(new { error = "Please upload a valid PDF file." });
+    }
+
+    try
+    {
+        string extractedText = "";
+        
+        // 1. Extract text from PDF
+        using (var stream = file.OpenReadStream())
+        using (var document = PdfDocument.Open(stream))
+        {
+            foreach (var page in document.GetPages())
+            {
+                extractedText += page.Text + " \n";
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(extractedText))
+        {
+            return BadRequest(new { error = "Could not extract text from the PDF." });
+        }
+
+        // 2. Perform vector embedding and search via Qdrant
+        var matchingJobs = await service.MatchResumeByEmbeddingAsync(extractedText);
+        
+        // 3. Return the structured job list to the frontend
+        return Ok(matchingJobs);
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, new { error = $"Error processing PDF: {ex.Message}" });
+    }
+}
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, [FromServices] JobApplicationService service)
+    {
+        var deleted = await service.DeleteJobAsync(id);
+        if (!deleted)
+            return NotFound(new { error = "Job application not found." });
+
+        return NoContent();
+    }
+}-e 
+
+
+--- FILE: src/AskMyData.Api/Migrations/AppDbContextModelSnapshot.cs ---
+﻿// <auto-generated />
+using System;
+using AskMyData.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+
+#nullable disable
+
+namespace AskMyData.Api.Migrations
+{
+    [DbContext(typeof(AppDbContext))]
+    partial class AppDbContextModelSnapshot : ModelSnapshot
+    {
+        protected override void BuildModel(ModelBuilder modelBuilder)
+        {
+#pragma warning disable 612, 618
+            modelBuilder
+                .HasAnnotation("ProductVersion", "8.0.11")
+                .HasAnnotation("Relational:MaxIdentifierLength", 63);
+
+            NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("AskMyData.Api.Models.ApplicationStatus", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ApplicationStatuses");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Name = "Applied"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Name = "Interviewing"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Name = "Offer"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Name = "Rejected"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Name = "Withdrawn"
+                        });
+                });
+
+            modelBuilder.Entity("AskMyData.Api.Models.JobApplication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AppliedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Company")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PostingUrl")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RoleTitle")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SalaryRange")
+                        .HasColumnType("text");
+
+                    b.Property<int>("StatusId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StatusId");
+
+                    b.ToTable("JobApplications");
+                });
+
+            modelBuilder.Entity("AskMyData.Api.Models.Keyword", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Keywords");
+                });
+
+            modelBuilder.Entity("JobApplicationKeyword", b =>
+                {
+                    b.Property<Guid>("JobApplicationsId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("KeywordsId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("JobApplicationsId", "KeywordsId");
+
+                    b.HasIndex("KeywordsId");
+
+                    b.ToTable("JobApplicationKeyword");
+                });
+
+            modelBuilder.Entity("AskMyData.Api.Models.JobApplication", b =>
+                {
+                    b.HasOne("AskMyData.Api.Models.ApplicationStatus", "Status")
+                        .WithMany("JobApplications")
+                        .HasForeignKey("StatusId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Status");
+                });
+
+            modelBuilder.Entity("JobApplicationKeyword", b =>
+                {
+                    b.HasOne("AskMyData.Api.Models.JobApplication", null)
+                        .WithMany()
+                        .HasForeignKey("JobApplicationsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AskMyData.Api.Models.Keyword", null)
+                        .WithMany()
+                        .HasForeignKey("KeywordsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AskMyData.Api.Models.ApplicationStatus", b =>
+                {
+                    b.Navigation("JobApplications");
+                });
+#pragma warning restore 612, 618
+        }
+    }
+}
+-e 
+
+
+--- FILE: src/AskMyData.Api/Migrations/20260825100300_AddKeywordsJoinTable.Designer.cs ---
+﻿// <auto-generated />
+using System;
+using AskMyData.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+
+#nullable disable
+
+namespace AskMyData.Api.Migrations
+{
+    [DbContext(typeof(AppDbContext))]
+    [Migration("20260825100300_AddKeywordsJoinTable")]
+    partial class AddKeywordsJoinTable
+    {
+        /// <inheritdoc />
+        protected override void BuildTargetModel(ModelBuilder modelBuilder)
+        {
+#pragma warning disable 612, 618
+            modelBuilder
+                .HasAnnotation("ProductVersion", "8.0.11")
+                .HasAnnotation("Relational:MaxIdentifierLength", 63);
+
+            NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("AskMyData.Api.Models.ApplicationStatus", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ApplicationStatuses");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Name = "Applied"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Name = "Interviewing"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Name = "Offer"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Name = "Rejected"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Name = "Withdrawn"
+                        });
+                });
+
+            modelBuilder.Entity("AskMyData.Api.Models.JobApplication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AppliedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Company")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PostingUrl")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RoleTitle")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SalaryRange")
+                        .HasColumnType("text");
+
+                    b.Property<int>("StatusId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StatusId");
+
+                    b.ToTable("JobApplications");
+                });
+
+            modelBuilder.Entity("AskMyData.Api.Models.Keyword", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Keywords");
+                });
+
+            modelBuilder.Entity("JobApplicationKeyword", b =>
+                {
+                    b.Property<Guid>("JobApplicationsId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("KeywordsId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("JobApplicationsId", "KeywordsId");
+
+                    b.HasIndex("KeywordsId");
+
+                    b.ToTable("JobApplicationKeyword");
+                });
+
+            modelBuilder.Entity("AskMyData.Api.Models.JobApplication", b =>
+                {
+                    b.HasOne("AskMyData.Api.Models.ApplicationStatus", "Status")
+                        .WithMany("JobApplications")
+                        .HasForeignKey("StatusId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Status");
+                });
+
+            modelBuilder.Entity("JobApplicationKeyword", b =>
+                {
+                    b.HasOne("AskMyData.Api.Models.JobApplication", null)
+                        .WithMany()
+                        .HasForeignKey("JobApplicationsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AskMyData.Api.Models.Keyword", null)
+                        .WithMany()
+                        .HasForeignKey("KeywordsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AskMyData.Api.Models.ApplicationStatus", b =>
+                {
+                    b.Navigation("JobApplications");
+                });
+#pragma warning restore 612, 618
+        }
+    }
+}
+-e 
+
+
+--- FILE: src/AskMyData.Api/Migrations/20260825100300_AddKeywordsJoinTable.cs ---
+﻿using System;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+
+#nullable disable
+
+#pragma warning disable CA1814 // Prefer jagged arrays over multidimensional
+
+namespace AskMyData.Api.Migrations
+{
+    /// <inheritdoc />
+    public partial class AddKeywordsJoinTable : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.CreateTable(
+                name: "ApplicationStatuses",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "integer", nullable: false)
+                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                    Name = table.Column<string>(type: "text", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ApplicationStatuses", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Keywords",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "integer", nullable: false)
+                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                    Name = table.Column<string>(type: "text", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Keywords", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "JobApplications",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    Company = table.Column<string>(type: "text", nullable: false),
+                    RoleTitle = table.Column<string>(type: "text", nullable: false),
+                    StatusId = table.Column<int>(type: "integer", nullable: false),
+                    AppliedOn = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    SalaryRange = table.Column<string>(type: "text", nullable: true),
+                    Notes = table.Column<string>(type: "text", nullable: false),
+                    Description = table.Column<string>(type: "text", nullable: true),
+                    PostingUrl = table.Column<string>(type: "text", nullable: true),
+                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_JobApplications", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_JobApplications_ApplicationStatuses_StatusId",
+                        column: x => x.StatusId,
+                        principalTable: "ApplicationStatuses",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "JobApplicationKeyword",
+                columns: table => new
+                {
+                    JobApplicationsId = table.Column<Guid>(type: "uuid", nullable: false),
+                    KeywordsId = table.Column<int>(type: "integer", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_JobApplicationKeyword", x => new { x.JobApplicationsId, x.KeywordsId });
+                    table.ForeignKey(
+                        name: "FK_JobApplicationKeyword_JobApplications_JobApplicationsId",
+                        column: x => x.JobApplicationsId,
+                        principalTable: "JobApplications",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_JobApplicationKeyword_Keywords_KeywordsId",
+                        column: x => x.KeywordsId,
+                        principalTable: "Keywords",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.InsertData(
+                table: "ApplicationStatuses",
+                columns: new[] { "Id", "Name" },
+                values: new object[,]
+                {
+                    { 1, "Applied" },
+                    { 2, "Interviewing" },
+                    { 3, "Offer" },
+                    { 4, "Rejected" },
+                    { 5, "Withdrawn" }
+                });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_JobApplicationKeyword_KeywordsId",
+                table: "JobApplicationKeyword",
+                column: "KeywordsId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_JobApplications_StatusId",
+                table: "JobApplications",
+                column: "StatusId");
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropTable(
+                name: "JobApplicationKeyword");
+
+            migrationBuilder.DropTable(
+                name: "JobApplications");
+
+            migrationBuilder.DropTable(
+                name: "Keywords");
+
+            migrationBuilder.DropTable(
+                name: "ApplicationStatuses");
+        }
+    }
+}
+-e 
+
+
+--- FILE: src/AskMyData.Api/DTOs/ExtractedJobApplicationDto.cs ---
+namespace AskMyData.Api.DTOs;
+
+public class ExtractedJobApplicationDto
+{
+    public string? Company { get; set; }
+    public string? RoleTitle { get; set; }
+    public string? SalaryRange { get; set; }
+    public string? Description { get; set; }
+    public string? PostingUrl { get; set; }
+    public List<string> Keywords { get; set; } = new();
+}-e 
+
+
+--- FILE: src/AskMyData.Api/DTOs/AskRequestDto.cs ---
+namespace AskMyData.Api.DTOs;
+
+public class AskRequestDto
+{
+    public string Question { get; set; } = string.Empty;
+}-e 
+
+
+--- FILE: src/AskMyData.Api/DTOs/ExtractRequestDto.cs ---
+namespace AskMyData.Api.DTOs;
+
+public class ExtractRequestDto
+{
+    public string RawText { get; set; } = string.Empty;
+    public string? PostingUrl { get; set; } 
+}-e 
+
+
+--- FILE: src/AskMyData.Api/DTOs/AskResponseDto.cs ---
+namespace AskMyData.Api.DTOs;
+
+public class AskResponseDto
+{
+    public string Answer { get; set; } = string.Empty;
+    public List<string> Sources { get; set; } = new();
+}-e 
+
+
+--- FILE: src/AskMyData.Api/DTOs/ChatRequestDto.cs ---
+namespace AskMyData.Api.DTOs;
+
+public class ChatRequestDto
+{
+    public string Prompt { get; set; } = string.Empty;
+}-e 
+
+
