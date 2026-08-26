@@ -6,21 +6,26 @@ namespace AskMyData.Api.Infrastructure;
 public class FallbackLlmClient : ILlmClient
 {
     private readonly IEnumerable<ILlmClient> _providers;
+    private readonly ILogger<FallbackLlmClient>? _logger;
 
-    public FallbackLlmClient(IEnumerable<ILlmClient> providers)
+    public FallbackLlmClient(IEnumerable<ILlmClient> providers, ILogger<FallbackLlmClient>? logger = null)
     {
         _providers = providers;
+        _logger = logger;
     }
 
     public async Task<ExtractedJobApplicationDto> ExtractJobApplicationAsync(string rawText)
     {
         foreach (var provider in _providers)
         {
+            var modelName = provider.GetType().Name;
             try
             {
-                return await provider.ExtractJobApplicationAsync(rawText);
+                var result = await provider.ExtractJobApplicationAsync(rawText);
+                result.UsedAiModel = modelName;
+                return result;
             }
-            catch (LlmExtractionException ex) when (ex.Message.Contains("429") || ex.Message.Contains("Resource Exhausted"))
+            catch (Exception ex) when (ex.Message.Contains("429") || ex.Message.Contains("Resource Exhausted") || ex.Message.Contains("402"))
             {
                 continue;
             }
@@ -48,11 +53,12 @@ public class FallbackLlmClient : ILlmClient
     {
         foreach (var provider in _providers)
         {
+            var modelName = provider.GetType().Name;
             try
             {
                 return await provider.CompleteAsync(systemPrompt, userPrompt);
             }
-            catch (LlmExtractionException ex) when (ex.Message.Contains("429") || ex.Message.Contains("Resource Exhausted"))
+            catch (Exception ex) when (ex.Message.Contains("429") || ex.Message.Contains("Resource Exhausted") || ex.Message.Contains("402"))
             {
                 continue;
             }

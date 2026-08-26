@@ -1,16 +1,23 @@
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    allowedHosts: [
+      'cost-client-october.ngrok-free.dev'
+    ],
     proxy: {
       '/api': {
-        target: 'http://localhost:5164', // Matches your running .NET API port
+        target: 'http://localhost:5164',
+        changeOrigin: true,
+        secure: false,
+      },
+      '/ask': {
+        target: 'http://localhost:5164',
         changeOrigin: true,
         secure: false,
       }
     }
   }
-});
+})

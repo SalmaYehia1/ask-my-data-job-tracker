@@ -1,7 +1,9 @@
 using AskMyData.Api.Data;
+using AskMyData.Api.Exceptions;
 using AskMyData.Api.Infrastructure;
 using AskMyData.Api.Infrastructure.Providers;
 using AskMyData.Api.Services;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,23 +12,25 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-// Register the concrete Gemini client
+// 1. Register both concrete HTTP clients
 builder.Services.AddHttpClient<GeminiLlmClient>();
+builder.Services.AddHttpClient<OpenRouterLlmClient>(); // <-- Added OpenRouter client
 
-// Register the FallbackLlmClient as the implementation of ILlmClient
+// 2. Register the FallbackLlmClient chain (tries Gemini first, falls back to OpenRouter)
 builder.Services.AddScoped<ILlmClient>(provider =>
 {
     var gemini = provider.GetRequiredService<GeminiLlmClient>();
-    // Future providers can be resolved and added here easily:
-    // var groq = provider.GetRequiredService<GroqLlmClient>();
-    
-    return new FallbackLlmClient(new ILlmClient[] { gemini });
+    var openRouter = provider.GetRequiredService<OpenRouterLlmClient>(); // <-- Resolved from DI
+    var logger = provider.GetRequiredService<ILogger<FallbackLlmClient>>();
+
+    // Order matters: Gemini will be tried first. If it throws an exception (like 429 Rate Limit), 
+    // it automatically falls back to OpenRouter!
+    return new FallbackLlmClient(new ILlmClient[] { gemini, openRouter }, logger);
 });
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
 
-// Register the missing services for DB & Vector store
 builder.Services.AddScoped<JobApplicationService>();
 builder.Services.AddScoped<JobMatchingService>();
 builder.Services.AddScoped<IVectorStore, QdrantVectorStore>();
@@ -41,7 +45,23 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 app.UseCors("AllowFrontend");
-// Configure the HTTP request pipeline.
+
+app.UseExceptionHandler(errApp =>
+{
+    errApp.Run(async context =>
+    {
+        var feature = context.Features.Get<IExceptionHandlerFeature>();
+        var ex = feature?.Error;
+
+        context.Response.ContentType = "application/json";
+        context.Response.StatusCode = ex is LlmExtractionException or InvalidOperationException
+            ? StatusCodes.Status400BadRequest
+            : StatusCodes.Status500InternalServerError;
+
+        await context.Response.WriteAsJsonAsync(new { error = ex?.Message ?? "An unexpected error occurred." });
+    });
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
